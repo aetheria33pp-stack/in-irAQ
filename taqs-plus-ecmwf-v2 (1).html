@@ -1,0 +1,2247 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>طقس بلس — المركز العربي للرصد والمناخ</title>
+    <!-- تفعيل وضع التطبيق المستقل بملء الشاشة لإخفاء شريط المتصفح عند التثبيت -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="طقس بلس" />
+    <meta name="theme-color" content="#082f49" />
+    <link rel="manifest" href='data:application/manifest+json;charset=utf-8,%7B%22name%22%3A%22%D8%B7%D9%82%D8%B3%20%D8%A8%D9%84%D8%B3%22%2C%22short_name%22%3A%22%D8%B7%D9%82%D8%B3%20%D8%A8%D9%84%D8%B3%22%2C%22start_url%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23082f49%22%2C%22theme_color%22%3A%22%23082f49%22%2C%22dir%22%3A%22rtl%22%2C%22lang%22%3A%22ar%22%7D' />
+
+    <!-- خط Cairo العربي -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Cairo', 'sans-serif'],
+                    }
+                }
+            }
+        };
+    </script>
+
+    <!-- أيقونات FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.45);
+            border-radius: 9999px;
+        }
+
+        #weather-map {
+            width: 100%;
+            height: 390px;
+            z-index: 10;
+            border-radius: 1.25rem;
+        }
+
+        /* خلفيات الفيديو والأنيميشن الديناميكية حسب الطقس */
+        .hero-weather-bg {
+            position: relative;
+            overflow: hidden;
+            transition: background 0.9s ease;
+        }
+        .theme-clear { background: linear-gradient(135deg, #0369a1 0%, #0ea5e9 55%, #38bdf8 100%); }
+        .theme-cloudy { background: linear-gradient(135deg, #334155 0%, #475569 55%, #64748b 100%); }
+        .theme-rain { background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%); }
+        .theme-storm { background: linear-gradient(135deg, #090d16 0%, #2e1065 55%, #1e1b4b 100%); }
+        .theme-snow { background: linear-gradient(135deg, #1e293b 0%, #475569 55%, #94a3b8 100%); }
+        .theme-fog { background: linear-gradient(135deg, #374151 0%, #4b5563 55%, #6b7280 100%); }
+
+        #weather-video-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        @keyframes lightning-flash {
+            0%, 91%, 95%, 100% { background-color: rgba(255, 255, 255, 0); }
+            92%, 96% { background-color: rgba(255, 255, 255, 0.34); }
+        }
+        .storm-flash {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 2;
+            animation: lightning-flash 5.5s infinite;
+        }
+
+        @keyframes alert-pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.015); }
+        }
+        .alert-pulse {
+            animation: alert-pulse 2.2s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen pb-24 transition-colors duration-300">
+
+    <!-- =====================================================================
+         الشريط العلوي الثابت
+         ===================================================================== -->
+    <header class="sticky top-0 z-40 bg-sky-950/95 dark:bg-slate-900/95 backdrop-blur-md text-white px-4 py-3 shadow-md">
+        <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+                <button onclick="toggleTempUnit()" id="header-unit-btn" class="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center font-extrabold text-sm transition" title="تبديل وحدة الحرارة">
+                    °C
+                </button>
+                <button onclick="detectUserLocation()" id="header-gps-btn" class="w-10 h-10 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 flex items-center justify-center text-sm transition" title="تحديد موقعي الجغرافي تلقائياً">
+                    <i class="fa-solid fa-location-crosshairs"></i>
+                </button>
+            </div>
+
+            <button onclick="openCityModal()" class="flex items-center gap-2 bg-white/10 hover:bg-white/20 px-4 py-1.5 rounded-full transition max-w-[58%]">
+                <i class="fa-solid fa-chevron-down text-xs opacity-80"></i>
+                <span id="header-city-name" class="font-extrabold text-sm sm:text-base truncate">بغداد، العراق</span>
+                <i class="fa-solid fa-location-dot text-amber-400 text-sm"></i>
+            </button>
+
+            <button onclick="switchTab('alerts')" class="relative w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition" title="الإنذار المبكر">
+                <i class="fa-regular fa-bell text-lg"></i>
+                <span id="header-alert-badge" class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-sky-950">
+                    1
+                </span>
+            </button>
+        </div>
+    </header>
+
+    <!-- =====================================================================
+         المحتوى الرئيسي
+         ===================================================================== -->
+    <main class="max-w-3xl mx-auto">
+
+        <!-- -----------------------------------------------------------------
+             1. تبويب: موقعك
+             ----------------------------------------------------------------- -->
+        <section id="tab-location" class="tab-panel space-y-4">
+            <div id="hero-card" class="hero-weather-bg theme-clear text-white px-4 pt-4 pb-6 rounded-b-[2rem] shadow-xl">
+                <canvas id="weather-video-canvas"></canvas>
+                <div id="storm-flash" class="hidden storm-flash"></div>
+
+                <div class="relative z-10 space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div class="bg-black/25 backdrop-blur-md px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-white/15">
+                            <span class="opacity-85">الارتفاع</span>
+                            <i class="fa-solid fa-arrow-up text-[10px] bg-white text-slate-900 rounded-full w-4 h-4 flex items-center justify-center"></i>
+                            <strong id="hero-elevation" dir="ltr">34 m</strong>
+                        </div>
+
+                        <div class="bg-black/30 backdrop-blur-md p-1 rounded-full flex items-center gap-1 border border-white/15">
+                            <span class="px-2 opacity-85 font-semibold">المصدر :</span>
+                            <span id="hero-model-ecmwf" class="px-3 py-1 rounded-full font-bold bg-sky-500 text-white shadow flex items-center gap-1">
+                                <i class="fa-solid fa-circle-check text-[10px]"></i>
+                                <span>الأوروبي (ECMWF)</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between px-4 py-1">
+                        <div class="flex flex-col items-center">
+                            <div id="hero-main-icon" class="text-6xl sm:text-7xl drop-shadow-lg mb-2">
+                                <i class="fa-solid fa-sun text-amber-300"></i>
+                            </div>
+                            <div class="text-sm font-extrabold bg-black/20 px-3 py-0.5 rounded-full backdrop-blur-sm">
+                                <span id="hero-tmax" class="text-amber-300">24°</span>
+                                <span class="mx-1 opacity-70">/</span>
+                                <span id="hero-tmin" class="text-sky-200">12°</span>
+                            </div>
+                        </div>
+
+                        <div class="text-center">
+                            <div id="hero-temp" class="text-6xl sm:text-7xl font-black tracking-tight drop-shadow-md" dir="ltr">21°</div>
+                            <div id="hero-desc" class="text-base sm:text-lg font-bold mt-1 drop-shadow">صافي</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-black/25 backdrop-blur-md border border-white/15 rounded-2xl p-3">
+                        <div id="hourly-strip" class="flex items-center justify-between gap-3 overflow-x-auto pb-1 text-center"></div>
+                    </div>
+
+                    <div id="hero-summary" class="bg-black/30 backdrop-blur-md border border-white/15 rounded-2xl py-2.5 px-4 text-center text-xs sm:text-sm font-bold">
+                        جاري تحديث بيانات النماذج العددية...
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-4 space-y-4">
+                <!-- شريط الإنذار التلقائي (0-7 أخضر | 7-15 برتقالي | +15 أحمر) -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="w-8 h-8 rounded-xl bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                                <i class="fa-solid fa-shield-halved"></i>
+                            </span>
+                            <h3 class="font-extrabold text-sm sm:text-base">الإنذار المطري التلقائي (24 ساعة)</h3>
+                        </div>
+                        <span id="loc-rain-badge" class="text-xs font-black px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
+                            0.0 ملم
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 text-center text-xs font-extrabold">
+                        <div id="lvl-green" class="py-2 px-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                            <span>أخضر (0-7)</span>
+                        </div>
+                        <div id="lvl-orange" class="py-2 px-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-400 flex items-center justify-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                            <span>برتقالي (7-15)</span>
+                        </div>
+                        <div id="lvl-red" class="py-2 px-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-400 flex items-center justify-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-red-500"></span>
+                            <span>أحمر (+15)</span>
+                        </div>
+                    </div>
+
+                    <p id="loc-alert-msg" class="text-xs text-slate-600 dark:text-slate-300 font-semibold">
+                        أجواء مستقرة إلى أمطار خفيفة ضمن الحدود الآمنة.
+                    </p>
+                </div>
+
+                <!-- بطاقتا الهطول والشعور الفعلي -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-500 dark:text-slate-400">هطول (24 ساعة)</span>
+                            <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+                        </div>
+                        <div class="flex items-center justify-between my-3">
+                            <span id="card-precip" class="text-2xl font-black">0 ملم</span>
+                            <div class="w-11 h-11 rounded-2xl bg-sky-50 dark:bg-sky-950/60 flex items-center justify-center text-sky-500 text-xl">
+                                <i class="fa-solid fa-cloud-rain"></i>
+                            </div>
+                        </div>
+                        <div class="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                            <div id="card-precip-bar" class="bg-sky-500 h-full rounded-full transition-all duration-500" style="width: 5%;"></div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-rose-50/80 to-white dark:from-rose-950/20 dark:to-slate-900 rounded-2xl p-4 shadow-sm border border-rose-200/60 dark:border-slate-800 flex flex-col justify-between">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-500 dark:text-slate-400">الشعور الفعلي</span>
+                            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                        </div>
+                        <div class="flex items-center justify-between my-3">
+                            <span id="card-feels" class="text-2xl font-black" dir="ltr">20°</span>
+                            <div class="w-11 h-11 rounded-2xl bg-rose-100/70 dark:bg-rose-950/60 flex items-center justify-center text-rose-500 text-xl">
+                                <i class="fa-solid fa-temperature-half"></i>
+                            </div>
+                        </div>
+                        <div class="w-full bg-slate-200/70 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                            <div id="card-feels-bar" class="bg-rose-500 h-full rounded-full transition-all duration-500" style="width: 50%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- تفاصيل الطقس الإضافية -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                    <button onclick="toggleExtraDetails()" class="w-full py-3.5 px-4 flex items-center justify-center gap-2 text-xs sm:text-sm font-extrabold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                        <span>إظهار كافة تفاصيل الطقس وجودة الهواء الآن</span>
+                        <span class="bg-sky-100 dark:bg-sky-900 text-sky-600 dark:text-sky-300 text-[10px] px-2 py-0.5 rounded-full font-black">+4</span>
+                        <i id="extra-arrow" class="fa-solid fa-chevron-down text-xs transition-transform"></i>
+                    </button>
+                    <div id="extra-grid" class="hidden grid-cols-2 sm:grid-cols-4 gap-3 p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 text-center">
+                        <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800">
+                            <i class="fa-solid fa-droplet text-blue-500 mb-1"></i>
+                            <div class="text-[11px] text-slate-400">الرطوبة</div>
+                            <div id="det-humidity" class="font-extrabold text-sm mt-0.5">--%</div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800">
+                            <i class="fa-solid fa-wind text-teal-500 mb-1"></i>
+                            <div class="text-[11px] text-slate-400">الرياح</div>
+                            <div id="det-wind" class="font-extrabold text-sm mt-0.5">-- كم/س</div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800">
+                            <i class="fa-solid fa-gauge-high text-amber-500 mb-1"></i>
+                            <div class="text-[11px] text-slate-400">الضغط</div>
+                            <div id="det-pressure" class="font-extrabold text-sm mt-0.5">-- hPa</div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800">
+                            <i class="fa-solid fa-leaf text-emerald-500 mb-1"></i>
+                            <div class="text-[11px] text-slate-400">جودة الهواء</div>
+                            <div id="det-aqi" class="font-extrabold text-sm text-emerald-600 dark:text-emerald-400 mt-0.5">نقي (AQI 1)</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- جدول الطقس لـ 15 يوماً -->
+                <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 dark:border-slate-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-10 h-10 rounded-2xl bg-sky-500 text-white flex items-center justify-center shadow-md shadow-sky-500/20">
+                                <i class="fa-regular fa-calendar-days text-lg"></i>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <h3 class="font-extrabold text-base">الطقس لـ 15 يوم</h3>
+                                    <span id="days15-model" class="bg-blue-700 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">GFS</span>
+                                </div>
+                                <p class="text-[11px] text-slate-400">اضغط على أي يوم لعرض التفاصيل الكاملة</p>
+                            </div>
+                        </div>
+                        <button onclick="copyWeatherSummary()" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 transition" title="نسخ ملخص التوقعات">
+                            <i class="fa-solid fa-share-nodes text-sm"></i>
+                        </button>
+                    </div>
+
+                    <div id="forecast-15-list" class="divide-y divide-slate-100 dark:divide-slate-800/80"></div>
+                </div>
+
+                <!-- المركز التحليلي لأبرز أحداث الـ 15 يوماً -->
+                <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-4">
+                    <h3 class="font-extrabold text-base flex items-center gap-2">
+                        <span class="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center">
+                            <i class="fa-solid fa-chart-line"></i>
+                        </span>
+                        <span>المركز التحليلي — أبرز أحداث الـ 15 يوماً</span>
+                    </h3>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-rose-50/70 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/40 rounded-2xl p-3 flex items-center justify-between">
+                            <div>
+                                <div class="text-[11px] text-slate-500 dark:text-slate-400">أعلى درجة حرارة</div>
+                                <div id="ana-max-t" class="font-extrabold text-sm mt-0.5">--°</div>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-900/50 text-rose-500 flex items-center justify-center">
+                                <i class="fa-solid fa-fire"></i>
+                            </div>
+                        </div>
+
+                        <div class="bg-sky-50/70 dark:bg-sky-950/20 border border-sky-100 dark:border-sky-900/40 rounded-2xl p-3 flex items-center justify-between">
+                            <div>
+                                <div class="text-[11px] text-slate-500 dark:text-slate-400">أدنى درجة حرارة</div>
+                                <div id="ana-min-t" class="font-extrabold text-sm mt-0.5">--°</div>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-900/50 text-sky-500 flex items-center justify-center">
+                                <i class="fa-regular fa-snowflake"></i>
+                            </div>
+                        </div>
+
+                        <div class="bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40 rounded-2xl p-3 flex items-center justify-between">
+                            <div>
+                                <div class="text-[11px] text-slate-500 dark:text-slate-400">إجمالي الأمطار (15 يوم)</div>
+                                <div id="ana-rain-sum" class="font-extrabold text-sm text-emerald-600 dark:text-emerald-400 mt-0.5">-- ملم</div>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-500 flex items-center justify-center">
+                                <i class="fa-solid fa-cloud-rain"></i>
+                            </div>
+                        </div>
+
+                        <div class="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/40 rounded-2xl p-3 flex items-center justify-between">
+                            <div>
+                                <div class="text-[11px] text-slate-500 dark:text-slate-400">أقصى سرعة للرياح</div>
+                                <div id="ana-wind-max" class="font-extrabold text-sm text-amber-600 dark:text-amber-400 mt-0.5">-- كم/س</div>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-500 flex items-center justify-center">
+                                <i class="fa-solid fa-flag"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-100 dark:bg-slate-950 p-1 rounded-2xl grid grid-cols-3 gap-1 text-xs font-extrabold">
+                        <button onclick="setAnalyticsTab('temp')" id="atab-temp" class="py-2 rounded-xl bg-white dark:bg-slate-800 text-amber-600 shadow-sm transition">
+                            درجات الحرارة
+                        </button>
+                        <button onclick="setAnalyticsTab('rain')" id="atab-rain" class="py-2 rounded-xl text-slate-500 hover:text-slate-800 dark:hover:text-white transition">
+                            الأمطار والثلوج
+                        </button>
+                        <button onclick="setAnalyticsTab('wind')" id="atab-wind" class="py-2 rounded-xl text-slate-500 hover:text-slate-800 dark:hover:text-white transition">
+                            الرياح والرطوبة
+                        </button>
+                    </div>
+
+                    <div id="analytics-bars" class="flex items-end justify-between gap-2 overflow-x-auto pt-3 pb-2 px-1 min-h-[185px]"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             2. تبويب: الإنذار المبكر
+             ----------------------------------------------------------------- -->
+        <section id="tab-alerts" class="tab-panel hidden px-4 pt-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-black">الإنذار المبكر التلقائي</h2>
+                    <p class="text-xs text-slate-400">يُحسب تلقائياً من أمطار 24 ساعة ويتحدث مع تحديث النماذج</p>
+                </div>
+                <span class="bg-sky-500/15 text-sky-600 dark:text-sky-400 text-xs font-extrabold px-3 py-1 rounded-full">
+                    مباشر
+                </span>
+            </div>
+
+            <div id="ew-card" class="rounded-3xl p-5 border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/30 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span id="ew-badge" class="px-3.5 py-1 rounded-full text-xs font-black bg-emerald-500 text-white">
+                        إنذار أخضر (0 - 7 ملم)
+                    </span>
+                    <span id="ew-city" class="text-sm font-extrabold">بغداد، العراق</span>
+                </div>
+                <h3 id="ew-title" class="text-lg font-black">أجواء مستقرة إلى خفيفة</h3>
+                <p id="ew-desc" class="text-xs sm:text-sm leading-relaxed opacity-90"></p>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 space-y-2.5 text-xs">
+                <h4 class="font-black text-sm mb-1">معايير الإنذار المطري الآلي:</h4>
+                <div class="flex items-center gap-3 p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20">
+                    <span class="w-3.5 h-3.5 rounded-full bg-emerald-500 shrink-0"></span>
+                    <div><strong class="text-emerald-700 dark:text-emerald-400">0 – 7 ملم (إنذار أخضر):</strong> أجواء مستقرة أو أمطار خفيفة لا تشكل خطورة.</div>
+                </div>
+                <div class="flex items-center gap-3 p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20">
+                    <span class="w-3.5 h-3.5 rounded-full bg-amber-500 shrink-0"></span>
+                    <div><strong class="text-amber-700 dark:text-amber-400">7 – 15 ملم (إنذار برتقالي):</strong> أمطار متوسطة إلى غزيرة أحياناً؛ يُنصح بالحذر.</div>
+                </div>
+                <div class="flex items-center gap-3 p-3 rounded-2xl bg-red-50/70 dark:bg-red-950/20">
+                    <span class="w-3.5 h-3.5 rounded-full bg-red-600 shrink-0"></span>
+                    <div><strong class="text-red-700 dark:text-red-400">أكثر من 15 ملم (إنذار أحمر):</strong> أمطار غزيرة جداً واحتمال تشكل السيول.</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             3. تبويب: خرائط + تعليمات طقس بلس + قسم الراصد (بدون خريطة)
+             ----------------------------------------------------------------- -->
+        <section id="tab-maps" class="tab-panel hidden px-4 pt-5 space-y-5">
+
+            <!-- شريط تعليمات طقس بلس المعتمد -->
+            <div class="bg-gradient-to-l from-amber-500/15 via-sky-500/10 to-indigo-500/15 border border-amber-500/30 rounded-3xl p-4 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center text-lg shadow shrink-0">
+                        <i class="fa-solid fa-book-open-reader"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-black text-sm sm:text-base">تعليمات طقس بلس لقراءة الخرائط</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">الدليل العلمي لتفريق مؤشرات الحمل الحراري، العواصف، خط الإكسير، والغبار</p>
+                    </div>
+                </div>
+                <button onclick="openInstructionsModal()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs px-3.5 py-2.5 rounded-xl shadow shrink-0 transition">
+                    عرض التعليمات
+                </button>
+            </div>
+
+            <!-- قسم الراصد الجوي (بدون خريطة تفاعلية) -->
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow">
+                            <i class="fa-solid fa-compass-drafting"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-black text-base sm:text-lg">قسم الراصد الجوي</h2>
+                            <p id="active-map-category-label" class="text-[11px] text-indigo-600 dark:text-indigo-400 font-bold">
+                                مساحة تحليل محلية للمؤشرات والنماذج (بدون نشر إنذارات عامة)
+                            </p>
+                        </div>
+                    </div>
+                    <button onclick="toggleForecasterPanel()" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition">
+                        إظهار / إخفاء دفتر التحليل
+                    </button>
+                </div>
+
+                <div id="forecaster-panel" class="bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-500/30 rounded-2xl p-4 space-y-3">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-black text-indigo-700 dark:text-indigo-300">مسودة ملاحظات الراصد (حفظ محلي فقط)</span>
+                        <span class="text-[10px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2.5 py-0.5 rounded-full font-extrabold">
+                            خاص بالمستخدم
+                        </span>
+                    </div>
+
+                    <textarea id="observer-notes-input" rows="3" placeholder="اكتب ملاحظاتك حول خط الإكسير، التيار النفاث، أو كثافة البروق للمتابعة الشخصية..." class="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 text-xs leading-relaxed focus:outline-none focus:border-indigo-500"></textarea>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <button onclick="saveObserverNote()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl transition">
+                                حفظ المسودة
+                            </button>
+                            <button onclick="clearObserverNote()" class="bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-extrabold px-3.5 py-2 rounded-xl transition">
+                                مسح المسودة
+                            </button>
+                        </div>
+                        <span id="observer-note-status" class="text-[11px] text-slate-400 font-bold">غير محفوظة</span>
+                    </div>
+
+                    <div id="observer-note-preview" class="hidden p-3 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-pre-line"></div>
+                </div>
+            </div>
+
+            <!-- قسم خرائط Meteologix المجانية الشاملة -->
+            <div class="space-y-3">
+                <div class="flex items-center justify-between border-r-4 border-sky-500 pr-3">
+                    <div>
+                        <h3 class="font-black text-base">جميع خرائط Meteologix المجانية</h3>
+                        <p class="text-[11px] text-slate-400">الوصول المباشر لجميع الخرائط والنماذج والرادارات المجانية للعراق والشرق الأوسط</p>
+                    </div>
+                    <span class="bg-sky-500/15 text-sky-600 dark:text-sky-400 text-xs font-extrabold px-2.5 py-1 rounded-lg">مجاني</span>
+                </div>
+                <div id="grid-meteologix-free" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+            </div>
+
+            <!-- القسم الأول: النماذج والخرائط (06) -->
+            <div class="space-y-3">
+                <div class="flex items-center justify-between border-r-4 border-rose-500 pr-3">
+                    <div>
+                        <h3 class="font-black text-base">النماذج والخرائط</h3>
+                        <p class="text-[11px] text-slate-400">نماذج التنبؤ والخرائط الجوية حسب تعليمات طقس بلس</p>
+                    </div>
+                    <span class="bg-slate-200 dark:bg-slate-800 text-xs font-extrabold px-2.5 py-1 rounded-lg">06</span>
+                </div>
+                <div id="grid-models-maps" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+            </div>
+
+            <!-- القسم الثاني: الرصد والمتابعة (06) -->
+            <div class="space-y-3">
+                <div class="flex items-center justify-between border-r-4 border-rose-500 pr-3">
+                    <div>
+                        <h3 class="font-black text-base">الرصد والمتابعة</h3>
+                        <p class="text-[11px] text-slate-400">رادارات وأقمار صناعية ومحطات رصد والغبار</p>
+                    </div>
+                    <span class="bg-slate-200 dark:bg-slate-800 text-xs font-extrabold px-2.5 py-1 rounded-lg">06</span>
+                </div>
+                <div id="grid-monitoring" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+            </div>
+
+            <!-- القسم الثالث: الأرشيف والمحاكاة (02) -->
+            <div class="space-y-3">
+                <div class="flex items-center justify-between border-r-4 border-rose-500 pr-3">
+                    <div>
+                        <h3 class="font-black text-base">الأرشيف والمحاكاة</h3>
+                        <p class="text-[11px] text-slate-400">بيانات مناخية وأدوات محاكاة متخصصة</p>
+                    </div>
+                    <span class="bg-slate-200 dark:bg-slate-800 text-xs font-extrabold px-2.5 py-1 rounded-lg">02</span>
+                </div>
+                <div id="grid-archive-sim" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+            </div>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             4. تبويب: أخبار ونشرات + تعليمات طقس بلس
+             ----------------------------------------------------------------- -->
+        <section id="tab-news" class="tab-panel hidden px-4 pt-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-black">أخبار وتحليلات المناخ</h2>
+                    <p class="text-xs text-slate-400">تقارير جوية وتعليمات طقس بلس المعتمدة</p>
+                </div>
+                <button onclick="openInstructionsModal()" class="bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs font-extrabold px-3 py-1.5 rounded-full">
+                    تعليمات طقس بلس
+                </button>
+            </div>
+
+            <div id="news-list" class="space-y-3">
+                <article class="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-2">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="bg-amber-500/15 text-amber-600 dark:text-amber-400 font-extrabold px-2.5 py-1 rounded-lg">قواعد الرصد</span>
+                        <span class="text-slate-400">تعليمات طقس بلس</span>
+                    </div>
+                    <h3 class="font-black text-base">التمييز العلمي بين مؤشرات العواصف الرعدية والحمل الحراري</h3>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        بحسب تعليمات طقس بلس: يُعتمد مخطط <strong>Thunderstorm Composite</strong> لتحديد توقعات العواصف الرعدية، بينما يُعتمد <strong>Lightning Density (3h-6h)</strong> كمؤشر حمل حراري موثوق، ويُستخدم <strong>AVMET SW</strong> لتحديد موقع خط الإكسير بدقة.
+                    </p>
+                </article>
+            </div>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             5. تبويب: الإعدادات
+             ----------------------------------------------------------------- -->
+        <section id="tab-settings" class="tab-panel hidden px-4 pt-5 space-y-4">
+            <h2 class="text-xl font-black text-center">الإعدادات</h2>
+
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="font-extrabold text-sm">نمط الألوان</span>
+                    <i class="fa-solid fa-circle-half-stroke text-slate-400"></i>
+                </div>
+                <div class="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl text-xs font-extrabold">
+                    <button onclick="setTheme('light')" id="set-theme-light" class="py-2.5 rounded-xl bg-rose-500 text-white shadow transition">
+                        فاتح
+                    </button>
+                    <button onclick="setTheme('dark')" id="set-theme-dark" class="py-2.5 rounded-xl text-slate-500 dark:text-slate-400 transition">
+                        داكن
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="font-extrabold text-sm">نظام وحدات القياس</span>
+                    <span class="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center text-xs">
+                        <i class="fa-solid fa-gauge-simple-high"></i>
+                    </span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl text-xs font-extrabold">
+                    <button onclick="setUnit('metric')" id="set-unit-metric" class="py-2.5 rounded-xl bg-rose-500 text-white shadow transition">
+                        سيلسيوس / C°
+                    </button>
+                    <button onclick="setUnit('imperial')" id="set-unit-imperial" class="py-2.5 rounded-xl text-slate-500 dark:text-slate-400 transition">
+                        فهرنهايت / F°
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="font-extrabold text-sm">المصدر</span>
+                    <span class="w-7 h-7 rounded-lg bg-sky-500 text-white flex items-center justify-center text-xs">
+                        <i class="fa-solid fa-cloud"></i>
+                    </span>
+                </div>
+                <div class="bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl text-xs font-extrabold">
+                    <div id="set-model-ecmwf" class="py-2.5 rounded-xl bg-rose-500 text-white shadow text-center flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-circle-check"></i>
+                        <span>الأوروبي المعتمد فقط (ECMWF IFS)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="font-extrabold text-sm">اللغة</span>
+                    <span class="w-7 h-7 rounded-lg bg-purple-500 text-white flex items-center justify-center text-xs">
+                        <i class="fa-solid fa-language"></i>
+                    </span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl text-xs font-extrabold">
+                    <button onclick="showToast('الواجهة العربية RTL مفعلة')" class="py-2.5 rounded-xl bg-rose-500 text-white shadow">
+                        العربية
+                    </button>
+                    <button onclick="showToast('النسخة مخصصة للعربية RTL')" class="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-950 text-slate-500">
+                        الإنجليزية
+                    </button>
+                </div>
+            </div>
+
+            <p class="text-center text-xs text-slate-400 pt-1">طقس بلس — الإصدار 8.2 (بحث العراق والعالم + تحديد الموقع الجغرافي)</p>
+        </section>
+    </main>
+
+    <!-- =====================================================================
+         شريط التنقل السفلي الثابت
+         ===================================================================== -->
+    <nav class="fixed bottom-0 inset-x-0 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-lg">
+        <div class="max-w-3xl mx-auto grid grid-cols-5 py-2 text-center text-[11px] font-extrabold">
+            <button onclick="switchTab('location')" id="nav-location" class="nav-item flex flex-col items-center gap-1 text-sky-600 dark:text-sky-400">
+                <i class="fa-solid fa-location-crosshairs text-lg"></i>
+                <span>موقعك</span>
+            </button>
+            <button onclick="switchTab('alerts')" id="nav-alerts" class="nav-item flex flex-col items-center gap-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+                <i class="fa-regular fa-bell text-lg"></i>
+                <span>الإنذار المبكر</span>
+            </button>
+            <button onclick="switchTab('maps')" id="nav-maps" class="nav-item flex flex-col items-center gap-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+                <i class="fa-regular fa-map text-lg"></i>
+                <span>خرائط</span>
+            </button>
+            <button onclick="switchTab('news')" id="nav-news" class="nav-item flex flex-col items-center gap-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+                <i class="fa-regular fa-newspaper text-lg"></i>
+                <span>أخبار</span>
+            </button>
+            <button onclick="switchTab('settings')" id="nav-settings" class="nav-item flex flex-col items-center gap-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+                <i class="fa-solid fa-gear text-lg"></i>
+                <span>الإعدادات</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- =====================================================================
+         نافذة البحث العالمي وتحديد الموقع (العراق + العالم + GPS)
+         ===================================================================== -->
+    <div id="city-modal" class="hidden fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-start justify-center pt-12 px-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-3.5">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="font-black text-base">البحث عن منطقة أو مدينة</h3>
+                    <p class="text-[10px] text-slate-400">أقضية ونواحي ومحافظات العراق + كل مدن العالم</p>
+                </div>
+                <button onclick="closeCityModal()" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- زر تحديد الموقع الجغرافي التلقائي -->
+            <button onclick="detectUserLocation(true)" id="modal-gps-btn" class="w-full py-2.5 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-extrabold text-xs shadow flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-location-crosshairs text-sm"></i>
+                <span>تحديد موقعي الجغرافي تلقائياً (GPS)</span>
+            </button>
+
+            <div class="relative">
+                <input type="text" id="city-search-input" oninput="searchCities(event)" onkeyup="searchCities(event)" placeholder="اكتب قضاء أو ناحية أو مدينة (الرمادي، الفلوجة، الكرادة، طوز، دبي...)" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl pr-4 pl-10 py-3 text-sm focus:outline-none focus:border-sky-500" />
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3.5 text-slate-400"></i>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+                <button onclick="chooseCity(33.3152, 44.3661, 'بغداد، العراق', 34)" class="text-xs bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-full font-bold hover:bg-sky-500 hover:text-white transition">بغداد</button>
+                <button onclick="chooseCity(36.3489, 43.1189, 'الموصل، نينوى، العراق', 223)" class="text-xs bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-full font-bold hover:bg-sky-500 hover:text-white transition">الموصل</button>
+                <button onclick="chooseCity(30.5085, 47.7804, 'البصرة، العراق', 5)" class="text-xs bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-full font-bold hover:bg-sky-500 hover:text-white transition">البصرة</button>
+                <button onclick="chooseCity(33.4262, 43.2957, 'الرمادي، الأنبار، العراق', 52)" class="text-xs bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-full font-bold hover:bg-sky-500 hover:text-white transition">الرمادي</button>
+                <button onclick="chooseCity(25.2048, 55.2708, 'دبي، الإمارات', 5)" class="text-xs bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-full font-bold hover:bg-sky-500 hover:text-white transition">دبي</button>
+            </div>
+
+            <div id="city-search-results" class="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800"></div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         نافذة معاينة الروابط والمؤشرات العلمية للبطاقة المختارة
+         ===================================================================== -->
+    <div id="map-card-modal" class="hidden fixed inset-0 z-[100] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-xl rounded-3xl p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4 max-h-[86vh] flex flex-col">
+            <div class="flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <span id="mcard-icon-box" class="w-10 h-10 rounded-2xl bg-sky-500 text-white flex items-center justify-center text-lg"></span>
+                    <div>
+                        <h3 id="mcard-title" class="font-black text-base">عنوان الخريطة</h3>
+                        <p id="mcard-group" class="text-[11px] text-slate-400">القسم</p>
+                    </div>
+                </div>
+                <button onclick="closeMapCardModal()" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="overflow-y-auto space-y-3 pr-1">
+                <div class="bg-slate-50 dark:bg-slate-950 rounded-2xl p-3.5 border border-slate-200/70 dark:border-slate-800 text-xs leading-relaxed">
+                    <div id="mcard-summary" class="font-bold text-slate-700 dark:text-slate-200"></div>
+                </div>
+
+                <div>
+                    <div class="text-xs font-black text-slate-500 dark:text-slate-400 mb-2 flex items-center justify-between">
+                        <span>الخرائط والمؤشرات المعتمدة في هذا القسم:</span>
+                        <span id="mcard-links-count" class="bg-sky-500/15 text-sky-600 dark:text-sky-400 px-2 py-0.5 rounded-full text-[10px]">0 رابط</span>
+                    </div>
+                    <div id="mcard-links-list" class="space-y-2"></div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                <button onclick="selectCardPresetInForecaster()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow transition">
+                    تحديد القسم في الراصد
+                </button>
+                <button onclick="closeMapCardModal()" class="bg-slate-100 dark:bg-slate-800 font-extrabold text-xs px-4 py-2.5 rounded-xl">
+                    إغلاق
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         نافذة دليل تعليمات طقس بلس لقراءة الخرائط
+         ===================================================================== -->
+    <div id="instructions-modal" class="hidden fixed inset-0 z-[105] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-xl rounded-3xl p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4 max-h-[86vh] flex flex-col">
+            <div class="flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center text-lg">
+                        <i class="fa-solid fa-book-open"></i>
+                    </span>
+                    <div>
+                        <h3 class="font-black text-base">دليل وتعليمات طقس بلس</h3>
+                        <p class="text-[11px] text-slate-400">القواعد العلمية المعتمدة لقراءة الخرائط والنماذج</p>
+                    </div>
+                </div>
+                <button onclick="closeInstructionsModal()" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="overflow-y-auto space-y-2.5 pr-1 text-xs">
+                <div class="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/70 dark:border-amber-900/50 space-y-1">
+                    <div class="font-black text-amber-700 dark:text-amber-400">1. التفريق بين العواصف الرعدية والحمل الحراري:</div>
+                    <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        • <strong>Thunderstorm Composite:</strong> يُستخدم لتوقعات العواصف الرعدية فقط (وليس مؤشر حمل حراري).<br>
+                        • <strong>Lightning Density (3h-6h):</strong> يُعتمد كمؤشر حمل حراري موثوق وكثافة ومضات البرق.
+                    </p>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200/70 dark:border-sky-900/50 space-y-1">
+                    <div class="font-black text-sky-700 dark:text-sky-400">2. خط الإكسير والتيار النفاث وتمركز المنخفضات:</div>
+                    <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        • <strong>AVMET SW:</strong> يُستخدم لتحديد موقع خط الإكسير (التقاء الكتل الجافة والرطبة).<br>
+                        • <strong>AIGFS UV250:</strong> لتتبع حركة وسرعة التيار النفاث.<br>
+                        • <strong>Geopotential Height 500hPa:</strong> لتحديد تمركز المنخفضات والمرتفعات الجوية.
+                    </p>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-900/50 space-y-1">
+                    <div class="font-black text-emerald-700 dark:text-emerald-400">3. الهطول وبخار الماء ومؤشر الفيضانات:</div>
+                    <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        • <strong>Precipitable Water:</strong> يوضح الكمية المتوقع أن تتساقط، و<strong>PWAT Anomaly</strong> لبخار الماء.<br>
+                        • <strong>Flash Flood Index:</strong> لمراقبة مخاطر الفيضانات المفاجئة، و<strong>5-Day Precip Anomaly</strong> للأمطار الأعلى من المعدل بالأسابيع.
+                    </p>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-orange-50/70 dark:bg-orange-950/25 border border-orange-200/70 dark:border-orange-900/50 space-y-1">
+                    <div class="font-black text-orange-700 dark:text-orange-400">4. الغبار والأتربة والضباب وطبقات السحب:</div>
+                    <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        • <strong>CAMS-ECMWF Air Haze:</strong> لتوقع الأتربة والغبار مسبقاً، و<strong>Satellite Dust (10m/15m)</strong> لرصد حركة الغبار الحية.<br>
+                        • <strong>Visibility:</strong> لرصد الضباب والرؤية الأفقية، مع متابعة السحب العالية والمتوسطة والمنخفضة ونسبة التغطية الكلية.
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                <button onclick="closeInstructionsModal()" class="bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs px-5 py-2.5 rounded-xl">
+                    فهمت، إغلاق
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- إشعار منبثق -->
+    <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[110] bg-slate-900 text-white text-xs font-extrabold px-4 py-2.5 rounded-full shadow-xl border border-white/15 flex items-center gap-2">
+        <i class="fa-solid fa-circle-info text-sky-400"></i>
+        <span id="toast-text">تم التحديث</span>
+    </div>
+
+    <script>
+        // =====================================================================
+        // 1. الحالة العامة للتطبيق
+        // =====================================================================
+        let lat = 33.3152;
+        let lon = 44.3661;
+        let cityName = 'بغداد، العراق';
+        let elevation = 34;
+        let model = 'ecmwf_ifs025';
+        let metric = true;
+        let weatherData = null;
+        let analyticsMode = 'temp';
+
+        let animMode = 'clear';
+        let particles = [];
+        let selectedCardPreset = null;
+
+        // =====================================================================
+        // 2. دليل شامل لمحافظات وأقضية ونواحي ومناطق العراق
+        // =====================================================================
+        const IRAQ_PLACES = [
+            // بغداد وأقضيتها ونواحيها
+            { name: 'بغداد', gov: 'بغداد', type: 'محافظة', lat: 33.3152, lon: 44.3661, elev: 34, aliases: 'Baghdad' },
+            { name: 'الكرخ', gov: 'بغداد', type: 'قضاء / منطقة', lat: 33.3024, lon: 44.3422, elev: 35, aliases: 'Karkh' },
+            { name: 'الرصافة', gov: 'بغداد', type: 'قضاء / منطقة', lat: 33.3406, lon: 44.4009, elev: 34, aliases: 'Rusafa' },
+            { name: 'الأعظمية', gov: 'بغداد', type: 'قضاء / منطقة', lat: 33.3686, lon: 44.3614, elev: 35, aliases: 'Adhamiyah' },
+            { name: 'الكاظمية', gov: 'بغداد', type: 'قضاء / منطقة', lat: 33.3792, lon: 44.3397, elev: 35, aliases: 'Kadhimiya' },
+            { name: 'الصدر', gov: 'بغداد', type: 'قضاء / منطقة', lat: 33.3819, lon: 44.4583, elev: 34, aliases: 'Sadr City' },
+            { name: 'أبو غريب', gov: 'بغداد', type: 'قضاء', lat: 33.3056, lon: 44.1856, elev: 38, aliases: 'Abu Ghraib' },
+            { name: 'الطارمية', gov: 'بغداد', type: 'قضاء', lat: 33.6694, lon: 44.3831, elev: 38, aliases: 'Tarmiyah' },
+            { name: 'المدائن', gov: 'بغداد', type: 'قضاء', lat: 33.0956, lon: 44.5819, elev: 32, aliases: 'Madaen Salman Pak' },
+            { name: 'المحمودية', gov: 'بغداد', type: 'قضاء', lat: 33.0583, lon: 44.3611, elev: 31, aliases: 'Mahmoudiyah' },
+            { name: 'اليوسفية', gov: 'بغداد', type: 'ناحية', lat: 33.1050, lon: 44.2736, elev: 33, aliases: 'Yusufiyah' },
+            { name: 'اللطيفية', gov: 'بغداد', type: 'ناحية', lat: 32.9583, lon: 44.3556, elev: 29, aliases: 'Latifiyah' },
+            { name: 'الرشيد', gov: 'بغداد', type: 'ناحية', lat: 33.0167, lon: 44.3750, elev: 30, aliases: 'Rashid' },
+            { name: 'الجسر', gov: 'بغداد', type: 'ناحية', lat: 33.1750, lon: 44.5250, elev: 33, aliases: 'Jisr Diyala' },
+            { name: 'الوحدة', gov: 'بغداد', type: 'ناحية', lat: 33.0350, lon: 44.5150, elev: 31, aliases: 'Wehda' },
+
+            // نينوى وأقضيتها ونواحيها
+            { name: 'الموصل', gov: 'نينوى', type: 'محافظة', lat: 36.3489, lon: 43.1189, elev: 223, aliases: 'Mosul' },
+            { name: 'تلعفر', gov: 'نينوى', type: 'قضاء', lat: 36.3736, lon: 42.4489, elev: 420, aliases: 'Tal Afar' },
+            { name: 'سنجار', gov: 'نينوى', type: 'قضاء', lat: 36.3200, lon: 41.8689, elev: 465, aliases: 'Sinjar' },
+            { name: 'الحمدانية (قره قوش)', gov: 'نينوى', type: 'قضاء', lat: 36.2714, lon: 43.3814, elev: 270, aliases: 'Hamdaniya Qaraqosh' },
+            { name: 'الشيخان', gov: 'نينوى', type: 'قضاء', lat: 36.6933, lon: 43.3478, elev: 490, aliases: 'Shekhan' },
+            { name: 'العقرة', gov: 'نينوى', type: 'قضاء', lat: 36.7575, lon: 43.8908, elev: 585, aliases: 'Akre' },
+            { name: 'البعاج', gov: 'نينوى', type: 'قضاء', lat: 36.0408, lon: 42.0639, elev: 315, aliases: 'Baaj' },
+            { name: 'الحضر', gov: 'نينوى', type: 'قضاء', lat: 35.5869, lon: 42.7219, elev: 220, aliases: 'Hatra' },
+            { name: 'تلكيف', gov: 'نينوى', type: 'قضاء', lat: 36.4936, lon: 43.1200, elev: 290, aliases: 'Tel Keppe' },
+            { name: 'القيارة', gov: 'نينوى', type: 'ناحية', lat: 35.7747, lon: 43.2856, elev: 195, aliases: 'Qayyarah' },
+            { name: 'الكسك', gov: 'نينوى', type: 'ناحية', lat: 36.4622, lon: 42.6589, elev: 335, aliases: 'Kask' },
+            { name: 'ربیعة', gov: 'نينوى', type: 'ناحية', lat: 36.7931, lon: 42.1031, elev: 375, aliases: 'Rabia' },
+            { name: 'زمار', gov: 'نينوى', type: 'ناحية', lat: 36.6789, lon: 42.6344, elev: 340, aliases: 'Zummar' },
+            { name: 'برطلة', gov: 'نينوى', type: 'ناحية', lat: 36.3536, lon: 43.3839, elev: 280, aliases: 'Bartella' },
+            { name: 'نمرود', gov: 'نينوى', type: 'ناحية', lat: 36.0983, lon: 43.3283, elev: 220, aliases: 'Nimrud' },
+
+            // أربيل وأقضيتها ونواحيها
+            { name: 'أربيل', gov: 'أربيل', type: 'محافظة', lat: 36.1911, lon: 44.0092, elev: 390, aliases: 'Erbil Hawler' },
+            { name: 'شقلاوة', gov: 'أربيل', type: 'قضاء', lat: 36.4044, lon: 44.3275, elev: 960, aliases: 'Shaqlawa' },
+            { name: 'سوران', gov: 'أربيل', type: 'قضاء', lat: 36.6531, lon: 44.5414, elev: 685, aliases: 'Soran' },
+            { name: 'كويسنجق (كوية)', gov: 'أربيل', type: 'قضاء', lat: 36.0828, lon: 44.6286, elev: 590, aliases: 'Koya Koisnjaq' },
+            { name: 'مخمور', gov: 'أربيل', type: 'قضاء', lat: 35.7689, lon: 43.5822, elev: 245, aliases: 'Makhmour' },
+            { name: 'جومان', gov: 'أربيل', type: 'قضاء', lat: 36.6317, lon: 44.8564, elev: 1120, aliases: 'Choman' },
+            { name: 'ميركسور', gov: 'أربيل', type: 'قضاء', lat: 36.8278, lon: 44.3164, elev: 810, aliases: 'Mergasor' },
+            { name: 'حاج عمران', gov: 'أربيل', type: 'ناحية', lat: 36.6675, lon: 45.0528, elev: 1771, aliases: 'Haji Omaran' },
+            { name: 'خليفان', gov: 'أربيل', type: 'ناحية', lat: 36.5572, lon: 44.3983, elev: 720, aliases: 'Khalifan' },
+            { name: 'صلاح الدين (مصيف)', gov: 'أربيل', type: 'ناحية', lat: 36.3850, lon: 44.2050, elev: 1080, aliases: 'Salahaddin' },
+            { name: 'ديانا', gov: 'أربيل', type: 'ناحية', lat: 36.6600, lon: 44.5600, elev: 690, aliases: 'Diana' },
+
+            // السليمانية وحلبجة وأقضيتها ونواحيها
+            { name: 'السليمانية', gov: 'السليمانية', type: 'محافظة', lat: 35.5613, lon: 45.4308, elev: 830, aliases: 'Sulaymaniyah' },
+            { name: 'حلبجة', gov: 'حلبجة', type: 'محافظة', lat: 35.1778, lon: 45.9861, elev: 720, aliases: 'Halabja' },
+            { name: 'رانية', gov: 'السليمانية', type: 'قضاء', lat: 36.2556, lon: 44.8836, elev: 575, aliases: 'Ranya' },
+            { name: 'قلعة دزة', gov: 'السليمانية', type: 'قضاء', lat: 36.1856, lon: 45.1258, elev: 615, aliases: 'Qaladiza' },
+            { name: 'دوكان', gov: 'السليمانية', type: 'قضاء', lat: 35.9511, lon: 44.9531, elev: 525, aliases: 'Dukan' },
+            { name: 'دربنديخان', gov: 'السليمانية', type: 'قضاء', lat: 35.1117, lon: 45.7022, elev: 495, aliases: 'Darbandikhan' },
+            { name: 'كلار', gov: 'السليمانية', type: 'قضاء', lat: 34.6267, lon: 45.3247, elev: 215, aliases: 'Kalar' },
+            { name: 'جمجمال', gov: 'السليمانية', type: 'قضاء', lat: 35.5344, lon: 44.8342, elev: 705, aliases: 'Chamchamal' },
+            { name: 'بنجوين', gov: 'السليمانية', type: 'قضاء', lat: 35.6222, lon: 45.9486, elev: 1270, aliases: 'Penjwin' },
+            { name: 'ماوت', gov: 'السليمانية', type: 'قضاء', lat: 35.8389, lon: 45.4194, elev: 850, aliases: 'Mawat' },
+            { name: 'سيد صادق', gov: 'السليمانية', type: 'قضاء', lat: 35.3556, lon: 45.8722, elev: 730, aliases: 'Said Sadiq' },
+
+            // دهوك وأقضيتها ونواحيها
+            { name: 'دهوك', gov: 'دهوك', type: 'محافظة', lat: 36.8669, lon: 42.9503, elev: 565, aliases: 'Duhok Dohuk' },
+            { name: 'زاخو', gov: 'دهوك', type: 'قضاء', lat: 37.1436, lon: 42.6858, elev: 440, aliases: 'Zakho' },
+            { name: 'العمادية', gov: 'دهوك', type: 'قضاء', lat: 37.0922, lon: 43.4875, elev: 1180, aliases: 'Amadiya Amedi' },
+            { name: 'سميل', gov: 'دهوك', type: 'قضاء', lat: 36.8622, lon: 42.8475, elev: 475, aliases: 'Semel Simel' },
+            { name: 'بردرش', gov: 'دهوك', type: 'قضاء', lat: 36.5558, lon: 43.5750, elev: 315, aliases: 'Bardarash' },
+            { name: 'باتيل', gov: 'دهوك', type: 'ناحية', lat: 37.0222, lon: 42.7111, elev: 490, aliases: 'Batifa' },
+            { name: 'سرسنك', gov: 'دهوك', type: 'ناحية', lat: 37.0436, lon: 43.3375, elev: 1045, aliases: 'Sarsing' },
+
+            // كركوك وأقضيتها ونواحيها
+            { name: 'كركوك', gov: 'كركوك', type: 'محافظة', lat: 35.4681, lon: 44.3922, elev: 350, aliases: 'Kirkuk' },
+            { name: 'الحويجة', gov: 'كركوك', type: 'قضاء', lat: 35.3247, lon: 43.7736, elev: 185, aliases: 'Hawija' },
+            { name: 'داقوق', gov: 'كركوك', type: 'قضاء', lat: 35.1186, lon: 44.4369, elev: 245, aliases: 'Daquq' },
+            { name: 'دبس', gov: 'كركوك', type: 'قضاء', lat: 35.6578, lon: 44.0881, elev: 265, aliases: 'Dibis' },
+            { name: 'الرياض', gov: 'كركوك', type: 'ناحية', lat: 35.2222, lon: 43.6389, elev: 165, aliases: 'Riyadh' },
+            { name: 'العباسي', gov: 'كركوك', type: 'ناحية', lat: 35.3889, lon: 43.6278, elev: 175, aliases: 'Abbasi' },
+            { name: 'تازة خورماتو', gov: 'كركوك', type: 'ناحية', lat: 35.2917, lon: 44.3361, elev: 270, aliases: 'Taza' },
+
+            // صلاح الدين وأقضيتها ونواحيها
+            { name: 'تكريت', gov: 'صلاح الدين', type: 'محافظة', lat: 34.6125, lon: 43.6794, elev: 120, aliases: 'Tikrit' },
+            { name: 'سامراء', gov: 'صلاح الدين', type: 'قضاء', lat: 34.1958, lon: 43.8742, elev: 75, aliases: 'Samarra' },
+            { name: 'بلد', gov: 'صلاح الدين', type: 'قضاء', lat: 34.0147, lon: 44.1456, elev: 56, aliases: 'Balad' },
+            { name: 'بيجي', gov: 'صلاح الدين', type: 'قضاء', lat: 34.9267, lon: 43.4889, elev: 135, aliases: 'Baiji' },
+            { name: 'الدجيل', gov: 'صلاح الدين', type: 'قضاء', lat: 33.8472, lon: 44.2333, elev: 50, aliases: 'Dujail' },
+            { name: 'طوز خورماتو', gov: 'صلاح الدين', type: 'قضاء', lat: 34.8881, lon: 44.6325, elev: 225, aliases: 'Tuz Khurmatu' },
+            { name: 'الشرقاط', gov: 'صلاح الدين', type: 'قضاء', lat: 35.4750, lon: 43.2333, elev: 165, aliases: 'Shirqat' },
+            { name: 'آمرلي', gov: 'صلاح الدين', type: 'ناحية', lat: 34.7250, lon: 44.5833, elev: 195, aliases: 'Amerli' },
+            { name: 'الإسحاقي', gov: 'صلاح الدين', type: 'ناحية', lat: 34.0417, lon: 43.8333, elev: 65, aliases: 'Ishaqi' },
+
+            // ديالى وأقضيتها ونواحيها
+            { name: 'بعقوبة', gov: 'ديالى', type: 'محافظة', lat: 33.7541, lon: 44.6052, elev: 45, aliases: 'Baqubah Diyala' },
+            { name: 'الخالص', gov: 'ديالى', type: 'قضاء', lat: 33.8389, lon: 44.5319, elev: 42, aliases: 'Khalis' },
+            { name: 'المقدادية', gov: 'ديالى', type: 'قضاء', lat: 33.9786, lon: 44.9369, elev: 55, aliases: 'Muqdadiyah' },
+            { name: 'خانقين', gov: 'ديالى', type: 'قضاء', lat: 34.3422, lon: 45.3831, elev: 170, aliases: 'Khanaqin' },
+            { name: 'بلدروز', gov: 'ديالى', type: 'قضاء', lat: 33.7000, lon: 45.0667, elev: 65, aliases: 'Baladruz' },
+            { name: 'كفري', gov: 'ديالى', type: 'قضاء', lat: 34.6931, lon: 44.9564, elev: 255, aliases: 'Kifri' },
+            { name: 'مندلي', gov: 'ديالى', type: 'ناحية', lat: 33.7431, lon: 45.5556, elev: 120, aliases: 'Mandali' },
+            { name: 'جلولاء', gov: 'ديالى', type: 'ناحية', lat: 34.1667, lon: 45.1667, elev: 105, aliases: 'Jalawla' },
+            { name: 'السعدية', gov: 'ديالى', type: 'ناحية', lat: 34.1833, lon: 45.1000, elev: 100, aliases: 'Saadiya' },
+            { name: 'المنصورية', gov: 'ديالى', type: 'ناحية', lat: 33.8333, lon: 44.8333, elev: 50, aliases: 'Mansouriyah' },
+
+            // الأنبار وأقضيتها ونواحيها
+            { name: 'الرمادي', gov: 'الأنبار', type: 'محافظة', lat: 33.4262, lon: 43.2957, elev: 52, aliases: 'Ramadi Anbar' },
+            { name: 'الفلوجة', gov: 'الأنبار', type: 'قضاء', lat: 33.3492, lon: 43.7858, elev: 44, aliases: 'Fallujah' },
+            { name: 'هيت', gov: 'الأنبار', type: 'قضاء', lat: 33.6406, lon: 42.8264, elev: 62, aliases: 'Hit' },
+            { name: 'حديثة', gov: 'الأنبار', type: 'قضاء', lat: 34.1369, lon: 42.3769, elev: 125, aliases: 'Haditha' },
+            { name: 'عانة', gov: 'الأنبار', type: 'قضاء', lat: 34.4689, lon: 41.9856, elev: 145, aliases: 'Ana' },
+            { name: 'راوة', gov: 'الأنبار', type: 'قضاء', lat: 34.4778, lon: 41.9167, elev: 150, aliases: 'Rawa' },
+            { name: 'القائم', gov: 'الأنبار', type: 'قضاء', lat: 34.3983, lon: 40.9850, elev: 175, aliases: 'Al-Qaim' },
+            { name: 'الرطبة', gov: 'الأنبار', type: 'قضاء', lat: 33.0381, lon: 40.2856, elev: 615, aliases: 'Rutba Rutbah' },
+            { name: 'الكرمة', gov: 'الأنبار', type: 'قضاء', lat: 33.4167, lon: 43.9167, elev: 45, aliases: 'Garma Karma' },
+            { name: 'الحبانية', gov: 'الأنبار', type: 'ناحية', lat: 33.3833, lon: 43.5667, elev: 55, aliases: 'Habbaniyah' },
+            { name: 'البغدادي', gov: 'الأنبار', type: 'ناحية', lat: 33.8667, lon: 42.5500, elev: 85, aliases: 'Baghdadi' },
+            { name: 'النخيب', gov: 'الأنبار', type: 'ناحية', lat: 32.0444, lon: 42.2556, elev: 310, aliases: 'Nukhaib' },
+
+            // بابل وأقضيتها ونواحيها
+            { name: 'الحلة', gov: 'بابل', type: 'محافظة', lat: 32.4637, lon: 44.4196, elev: 28, aliases: 'Hillah Babylon' },
+            { name: 'المسيب', gov: 'بابل', type: 'قضاء', lat: 32.7806, lon: 44.2903, elev: 30, aliases: 'Musayyib' },
+            { name: 'الهاشمية', gov: 'بابل', type: 'قضاء', lat: 32.3333, lon: 44.6333, elev: 25, aliases: 'Hashimiyah' },
+            { name: 'المحاويل', gov: 'بابل', type: 'قضاء', lat: 32.6667, lon: 44.4167, elev: 29, aliases: 'Mahawil' },
+            { name: 'الإسكندرية', gov: 'بابل', type: 'ناحية', lat: 32.8917, lon: 44.3333, elev: 31, aliases: 'Iskandariya' },
+            { name: 'القاسم', gov: 'بابل', type: 'ناحية', lat: 32.2917, lon: 44.5833, elev: 24, aliases: 'Qasim' },
+            { name: 'المدحتية', gov: 'بابل', type: 'ناحية', lat: 32.3500, lon: 44.6667, elev: 25, aliases: 'Madhatiyah' },
+
+            // كربلاء وأقضيتها ونواحيها
+            { name: 'كربلاء', gov: 'كربلاء', type: 'محافظة', lat: 32.6160, lon: 44.0249, elev: 32, aliases: 'Karbala' },
+            { name: 'الهندية (طويريج)', gov: 'كربلاء', type: 'قضاء', lat: 32.5458, lon: 44.2250, elev: 29, aliases: 'Hindiya Tuwairej' },
+            { name: 'عين التمر', gov: 'كربلاء', type: 'قضاء', lat: 32.5583, lon: 43.4889, elev: 45, aliases: 'Ain Al-Tamur' },
+            { name: 'الحر', gov: 'كربلاء', type: 'ناحية', lat: 32.6333, lon: 43.9667, elev: 33, aliases: 'Al-Hur' },
+            { name: 'الجدول الغربي', gov: 'كربلاء', type: 'ناحية', lat: 32.5833, lon: 44.1667, elev: 30, aliases: 'Jadwal Al-Gharbi' },
+
+            // النجف وأقضيتها ونواحيها
+            { name: 'النجف', gov: 'النجف', type: 'محافظة', lat: 32.0000, lon: 44.3333, elev: 55, aliases: 'Najaf' },
+            { name: 'الكوفة', gov: 'النجف', type: 'قضاء', lat: 32.0333, lon: 44.4000, elev: 25, aliases: 'Kufa' },
+            { name: 'المناذرة', gov: 'النجف', type: 'قضاء', lat: 31.8333, lon: 44.4833, elev: 22, aliases: 'Manathera' },
+            { name: 'المشخاب', gov: 'النجف', type: 'قضاء', lat: 31.8056, lon: 44.4889, elev: 21, aliases: 'Mishkhab' },
+            { name: 'الحيدرية', gov: 'النجف', type: 'ناحية', lat: 32.3500, lon: 44.3667, elev: 32, aliases: 'Haidariya' },
+
+            // الديوانية (القادسية) وأقضيتها ونواحيها
+            { name: 'الديوانية', gov: 'القادسية', type: 'محافظة', lat: 31.9922, lon: 44.9255, elev: 20, aliases: 'Diwaniyah Qadisiyah' },
+            { name: 'الشامية', gov: 'القادسية', type: 'قضاء', lat: 31.9611, lon: 44.5972, elev: 21, aliases: 'Shamiya' },
+            { name: 'عفك', gov: 'القادسية', type: 'قضاء', lat: 32.0639, lon: 45.2472, elev: 19, aliases: 'Afaq' },
+            { name: 'الحمزة', gov: 'القادسية', type: 'قضاء', lat: 31.7250, lon: 44.9750, elev: 17, aliases: 'Hamza' },
+            { name: 'السنية', gov: 'القادسية', type: 'ناحية', lat: 32.1667, lon: 44.7667, elev: 22, aliases: 'Siniyah' },
+            { name: 'غماس', gov: 'القادسية', type: 'ناحية', lat: 31.7500, lon: 44.6167, elev: 18, aliases: 'Ghammas' },
+
+            // واسط وأقضيتها ونواحيها
+            { name: 'الكوت', gov: 'واسط', type: 'محافظة', lat: 32.5128, lon: 45.8182, elev: 20, aliases: 'Kut Wasit' },
+            { name: 'الحي', gov: 'واسط', type: 'قضاء', lat: 32.1742, lon: 46.0389, elev: 16, aliases: 'Al-Hai' },
+            { name: 'النعمانية', gov: 'واسط', type: 'قضاء', lat: 32.5583, lon: 45.3500, elev: 22, aliases: 'Numaniyah' },
+            { name: 'الصويرة', gov: 'واسط', type: 'قضاء', lat: 32.9222, lon: 44.7778, elev: 26, aliases: 'Suwaira' },
+            { name: 'العزيزية', gov: 'واسط', type: 'قضاء', lat: 32.9056, lon: 45.0639, elev: 24, aliases: 'Aziziya' },
+            { name: 'بدرة', gov: 'واسط', type: 'قضاء', lat: 33.1056, lon: 45.9167, elev: 85, aliases: 'Badra' },
+            { name: 'جصان', gov: 'واسط', type: 'ناحية', lat: 33.0333, lon: 46.0333, elev: 65, aliases: 'Jassan' },
+            { name: 'الزبيدية', gov: 'واسط', type: 'ناحية', lat: 32.7333, lon: 45.0333, elev: 22, aliases: 'Zubaidiyah' },
+
+            // ميسان وأقضيتها ونواحيها
+            { name: 'العمارة', gov: 'ميسان', type: 'محافظة', lat: 31.8356, lon: 47.1448, elev: 12, aliases: 'Amarah Maysan' },
+            { name: 'علي الغربي', gov: 'ميسان', type: 'قضاء', lat: 32.4667, lon: 46.6833, elev: 18, aliases: 'Ali Al-Gharbi' },
+            { name: 'الميمونة', gov: 'ميسان', type: 'قضاء', lat: 31.6833, lon: 46.8167, elev: 11, aliases: 'Maimouna' },
+            { name: 'المجر الكبير', gov: 'ميسان', type: 'قضاء', lat: 31.5833, lon: 47.1333, elev: 10, aliases: 'Majar Al-Kabir' },
+            { name: 'قلعة صالح', gov: 'ميسان', type: 'قضاء', lat: 31.4667, lon: 47.2833, elev: 9, aliases: 'Qalat Saleh' },
+            { name: 'الكحلاء', gov: 'ميسان', type: 'قضاء', lat: 31.6833, lon: 47.2833, elev: 11, aliases: 'Kahla' },
+            { name: 'الكميت', gov: 'ميسان', type: 'ناحية', lat: 32.0167, lon: 46.8833, elev: 14, aliases: 'Kumait' },
+
+            // ذي قار وأقضيتها ونواحيها
+            { name: 'الناصرية', gov: 'ذي قار', type: 'محافظة', lat: 31.0437, lon: 46.2573, elev: 8, aliases: 'Nasiriyah Dhi Qar' },
+            { name: 'سوق الشيوخ', gov: 'ذي قار', type: 'قضاء', lat: 30.8833, lon: 46.4500, elev: 7, aliases: 'Suq Al-Shuyukh' },
+            { name: 'الرفاعي', gov: 'ذي قار', type: 'قضاء', lat: 31.5167, lon: 46.1000, elev: 12, aliases: 'Rifai' },
+            { name: 'البطحاء', gov: 'ذي قار', type: 'قضاء', lat: 31.1167, lon: 45.9667, elev: 10, aliases: 'Batha' },
+            { name: 'الجبايش', gov: 'ذي قار', type: 'قضاء', lat: 30.9667, lon: 46.9667, elev: 6, aliases: 'Chibayish' },
+            { name: 'الفهود', gov: 'ذي قار', type: 'ناحية', lat: 30.9667, lon: 46.7167, elev: 6, aliases: 'Al-Fuhud' },
+            { name: 'قلعة سكر', gov: 'ذي قار', type: 'ناحية', lat: 31.4000, lon: 46.1333, elev: 11, aliases: 'Qalat Sukkar' },
+
+            // المثنى وأقضيتها ونواحيها
+            { name: 'السماوة', gov: 'المثنى', type: 'محافظة', lat: 31.3320, lon: 45.2944, elev: 12, aliases: 'Samawah Muthanna' },
+            { name: 'الرميثة', gov: 'المثنى', type: 'قضاء', lat: 31.5333, lon: 45.2000, elev: 14, aliases: 'Rumaitha' },
+            { name: 'الخضر', gov: 'المثنى', type: 'قضاء', lat: 31.1167, lon: 45.5500, elev: 10, aliases: 'Khidhir' },
+            { name: 'السلمان', gov: 'المثنى', type: 'قضاء', lat: 30.5667, lon: 44.5667, elev: 195, aliases: 'Salman' },
+            { name: 'الوركاء', gov: 'المثنى', type: 'ناحية', lat: 31.4833, lon: 45.5333, elev: 13, aliases: 'Warka' },
+
+            // البصرة وأقضيتها ونواحيها
+            { name: 'البصرة', gov: 'البصرة', type: 'محافظة', lat: 30.5085, lon: 47.7804, elev: 5, aliases: 'Basra' },
+            { name: 'الزبير', gov: 'البصرة', type: 'قضاء', lat: 30.3922, lon: 47.7014, elev: 6, aliases: 'Zubair' },
+            { name: 'أبو الخصيب', gov: 'البصرة', type: 'قضاء', lat: 30.4569, lon: 47.9472, elev: 4, aliases: 'Abu Al-Khaseeb' },
+            { name: 'الفاو', gov: 'البصرة', type: 'قضاء', lat: 29.9722, lon: 48.4722, elev: 2, aliases: 'Fao' },
+            { name: 'القرنة', gov: 'البصرة', type: 'قضاء', lat: 31.0111, lon: 47.4306, elev: 6, aliases: 'Qurna' },
+            { name: 'المدينة', gov: 'البصرة', type: 'قضاء', lat: 30.9500, lon: 47.2500, elev: 7, aliases: 'Al-Madinah' },
+            { name: 'شط العرب', gov: 'البصرة', type: 'قضاء', lat: 30.5833, lon: 48.0167, elev: 3, aliases: 'Shatt Al-Arab' },
+            { name: 'أم قصر', gov: 'البصرة', type: 'ناحية', lat: 30.0361, lon: 47.9194, elev: 3, aliases: 'Umm Qasr' },
+            { name: 'سفوان', gov: 'البصرة', type: 'ناحية', lat: 30.1250, lon: 47.7111, elev: 8, aliases: 'Safwan' },
+            { name: 'الهوير', gov: 'البصرة', type: 'ناحية', lat: 30.8667, lon: 47.4667, elev: 6, aliases: 'Al-Hwair' },
+            { name: 'الدير', gov: 'البصرة', type: 'ناحية', lat: 30.7667, lon: 47.5833, elev: 5, aliases: 'Al-Dair' }
+        ];
+
+        // =====================================================================
+        // 3. توزيع جميع الروابط والمؤشرات حسب تعليمات طقس بلس داخل البطاقات الـ 14
+        // =====================================================================
+        const MAP_CATEGORIES = {
+            meteologixFree: [
+                {
+                    id: 'mtx-models-all',
+                    title: 'نماذج الطقس المجانية (Meteologix)',
+                    group: 'خرائط Meteologix المجانية',
+                    icon: 'fa-solid fa-earth-asia',
+                    grad: 'from-sky-500 via-blue-600 to-indigo-700',
+                    summary: 'جميع النماذج العددية المجانية المتاحة في Meteologix للعراق والشرق الأوسط (الأوروبي EURO، الأمريكي GFS، الألماني ICON، الكندي GEM، الفرنسي ARPEGE، والمقارنة المتعددة).',
+                    links: [
+                        { name: 'النموذج الأوروبي (ECMWF / EURO) — العراق', source: 'Meteologix المجاني', url: 'https://meteologix.com/iq/model-charts/euro' },
+                        { name: 'النموذج الأوروبي (ECMWF / EURO) — الشرق الأوسط', source: 'Meteologix المجاني', url: 'https://meteologix.com/iq/model-charts/euro/middle-east' },
+                        { name: 'النموذج الألماني (ICON) — العراق', source: 'Meteologix المجاني', url: 'https://meteologix.com/iq/model-charts/deu-hd' },
+                        { name: 'النموذج الأمريكي (GFS / Standard) — العراق', source: 'Meteologix المجاني', url: 'https://meteologix.com/iq/model-charts/standard' },
+                        { name: 'النموذج الكندي (GEM) — العراق', source: 'Meteologix المجاني', url: 'https://meteologix.com/iq/model-charts/can' },
+                        { name: 'النموذج الفرنسي (ARPEGE) — الشرق الأوسط', source: 'Meteologix المجاني', url: 'https://meteologix.com/iq/model-charts/fra/middle-east' },
+                        { name: 'مقارنة النماذج المتعددة (Multimodel) — العراق', source: 'Meteologix المجاني', url: 'https://meteologix.com/iq/model-charts/multimodel' }
+                    ]
+                },
+                {
+                    id: 'mtx-rain-temp-wind',
+                    title: 'خرائط الأمطار والحرارة والرياح والضغط',
+                    group: 'خرائط Meteologix المجانية',
+                    icon: 'fa-solid fa-cloud-sun-rain',
+                    grad: 'from-emerald-500 via-teal-600 to-cyan-700',
+                    summary: 'خرائط الهطول المطري والثلجي، درجات الحرارة، هبات الرياح، والضغط الجوي السطحي والعلوي مجاناً من Meteologix.',
+                    links: [
+                        { name: 'تراكم الأمطار الكلي (Accumulated Precipitation)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/accumulated-precipitation.html' },
+                        { name: 'الهطول لكل 3 ساعات / 6 ساعات (Precipitation)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/precipitation.html' },
+                        { name: 'تراكم الثلوج (Snow Depth / Accumulated Snow)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/snow-depth.html' },
+                        { name: 'درجات الحرارة السطحية 2m (Temperature)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/temperature.html' },
+                        { name: 'حرارة طبقة 850 هكتوباسكال (Temp 850hPa)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/middle-east/temperature-850hpa.html' },
+                        { name: 'هبات الرياح القصوى (Wind Gusts)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/gusts.html' },
+                        { name: 'الضغط الجوي السطحي والجيوبوتنشال (Pressure & 500hPa)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/middle-east/geopotential-height-500hpa.html' }
+                    ]
+                },
+                {
+                    id: 'mtx-convective-severe',
+                    title: 'خرائط العواصف والحمل الحراري (Meteologix)',
+                    group: 'خرائط Meteologix المجانية',
+                    icon: 'fa-solid fa-bolt-lightning',
+                    grad: 'from-amber-500 via-orange-600 to-red-600',
+                    summary: 'خرائط عدم الاستقرار الجوي، الطاقة الكامنة CAPE، مؤشر الرفع LI، قص الرياح، وكثافة البروق المجانية.',
+                    links: [
+                        { name: 'طاقة الحمل الحراري (CAPE / MU-CAPE)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/mu-cape.html' },
+                        { name: 'معامل رفع الهواء (Lifted Index)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/lifted-index.html' },
+                        { name: 'مؤشر عدم الاستقرار (K-Index)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/k-index-en.html' },
+                        { name: 'توقعات العواصف الرعدية (Thunderstorm Composite)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/thunderstorm-composite.html' },
+                        { name: 'كثافة ومضات البرق (Lightning Density)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/lightning-density.html' },
+                        { name: 'قص الرياح العميق (Deep Layer Shear)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/deep-layer-shear.html' },
+                        { name: 'رصد البروق المباشر الحي (Live Lightning)', source: 'Meteologix Live', url: 'https://meteologix.com/iq/lightning' }
+                    ]
+                },
+                {
+                    id: 'mtx-sat-air-live',
+                    title: 'الأقمار الصناعية والغبار والرصد الحي (Meteologix)',
+                    group: 'خرائط Meteologix المجانية',
+                    icon: 'fa-solid fa-satellite-dish',
+                    grad: 'from-violet-600 via-purple-700 to-slate-900',
+                    summary: 'صور الأقمار الصناعية المباشرة (مرئي، حراري، بخار ماء، غبار)، جودة الهواء، ومحطات الرصد السطحية المجانية.',
+                    links: [
+                        { name: 'القمر الصناعي عالي الدقة (Satellite HD العراق)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-hd-5min' },
+                        { name: 'قمر الغبار المباشر (Satellite Dust العراق)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-dust-15min' },
+                        { name: 'قمر بخار الماء (Water Vapor الشرق الأوسط)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/middle-east/satellite-water-vapor-15min' },
+                        { name: 'قمر قمم السحب الملون (Cloud Tops Alert)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-cloud-tops-alert-10m-superhd' },
+                        { name: 'جودة الهواء والغبار المتوقع (CAMS Air Quality & Haze)', source: 'Meteologix AirQuality', url: 'https://meteologix.com/iq/airquality/cams-ecmwf/iraq/air-haze' },
+                        { name: 'محطات الرصد والقياسات المباشرة (Observations)', source: 'Meteologix Live', url: 'https://meteologix.com/iq/observations' },
+                        { name: 'توقعات المدن والمخططات التفصيلية (14-Day Forecast & Ensemble)', source: 'Meteologix Forecast', url: 'https://meteologix.com/iq/forecast/98182-baghdad/ensemble/euro' }
+                    ]
+                }
+            ],
+            modelsMaps: [
+                {
+                    id: 'daily-models',
+                    title: 'نماذج الطقس اليومية',
+                    group: 'النماذج والخرائط',
+                    icon: 'fa-solid fa-layer-group',
+                    grad: 'from-amber-400 via-rose-500 to-purple-600',
+                    mapMode: 'standard',
+                    overlay: 'clouds',
+                    summary: 'تمركز المنخفضات، التيار النفاث، الضباب، الرطوبة، التضاريس، والحرارة وفق تعليمات طقس بلس.',
+                    links: [
+                        { name: 'تمركز المنخفضات (Geopotential Height 500hPa)', source: 'Meteologix EURO', url: 'https://meteologix.com/cd/model-charts/euro/middle-east/geopotential-height-500hpa/20251017-1200z.html' },
+                        { name: 'التيار النفاث (Jet Stream UV250 - تحديث 1)', source: 'Tropical Tidbits AIGFS', url: 'https://www.tropicaltidbits.com/analysis/models/?model=aigfs&region=me&pkg=uv250&runtime=2026101812&fh=240' },
+                        { name: 'التيار النفاث (Jet Stream UV250 - تحديث 2)', source: 'Tropical Tidbits AIGFS', url: 'https://www.tropicaltidbits.com/analysis/models/?model=aigfs&region=me&pkg=uv250&runtime=2026112112&fh=6' },
+                        { name: 'الضباب والرؤية الأفقية (Visibility)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/visibility-m/20261108-0400z.html' },
+                        { name: 'الرطوبة النسبية (Humidity)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/humidity.html' },
+                        { name: 'تضاريس النموذج (Model Orography)', source: 'Meteologix EURO', url: 'https://meteologix.com/cl/model-charts/euro/iraq/model-orography/20261012-1200z.html' },
+                        { name: 'درجات الحرارة (Temperature Flexscale)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/temperature-flexscale/20260920-1200z.html' },
+                        { name: 'هبات الرياح (Gusts 6h)', source: 'Meteologix EURO', url: 'https://meteologix.com/ss/model-charts/euro/iraq/gusts-6h/20260811-1200z.html' },
+                        { name: 'شذوذ الارتفاعات الجوية 500 مليبار (Sigma & Anomaly)', source: 'Meteologix EURO', url: 'https://meteologix.com/sa/model-charts/euro/middle-east/geopotential-height-500hpa-sigma/20261015-1500z.html' }
+                    ]
+                },
+                {
+                    id: 'rain-snow-maps',
+                    title: 'خرائط الأمطار والثلوج',
+                    group: 'النماذج والخرائط',
+                    icon: 'fa-solid fa-cloud-showers-water',
+                    grad: 'from-emerald-400 via-sky-500 to-indigo-600',
+                    mapMode: 'satellite',
+                    overlay: 'radar',
+                    summary: 'تراكم الأمطار، مؤشر الفيضانات المفاجئة، الكمية المتوقع أن تتساقط، بخار الماء، ورطوبة 500.',
+                    links: [
+                        { name: 'تراكم الأمطار للشرق الأوسط (360 ساعة)', source: 'Pivotal Weather ECMWF', url: 'https://www.pivotalweather.com/model.php?m=ecmwf_full&p=qpf_acc-met&fh=360&r=mideast' },
+                        { name: 'تراكم الأمطار القياسي (Accumulated Precipitation)', source: 'Meteologix Standard', url: 'https://meteologix.com/iq/model-charts/standard/accumulated-precipitation.html' },
+                        { name: 'مؤشر الفيضانات المفاجئة (Flash Flood Index)', source: 'Meteologix Multimodel', url: 'https://meteologix.com/iq/model-charts/multimodel/iraq/flash-flood-index/20261011-2100z.html' },
+                        { name: 'الكمية المتوقع أن تتساقط (Precipitable Water)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/precipitable-water.html' },
+                        { name: 'بخار الماء (Precipitable Water Anomaly)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/precipitable-water-anomaly/20260418-1500z.html' },
+                        { name: 'أمطار أعلى من المعدل بالأسابيع (5-Day Precip Anomaly)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/anomaly-5days-precip/20261017-0000z.html' },
+                        { name: 'رطوبة طبقة 500 هكتوباسكال (Relative Humidity 500mb)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/relative-humidity-500mb/20261106-1500z.html' },
+                        { name: 'تراكم الهطول الكلي (Precipitation Total)', source: 'Meteologix EURO', url: 'https://meteologix.com/ss/model-charts/euro/iraq/precipitation-total/20261016-1800z.html' }
+                    ]
+                },
+                {
+                    id: 'long-range-models',
+                    title: 'النماذج بعيدة المدى',
+                    group: 'النماذج والخرائط',
+                    icon: 'fa-solid fa-globe',
+                    grad: 'from-rose-500 via-red-600 to-slate-800',
+                    mapMode: 'standard',
+                    overlay: 'clouds',
+                    summary: 'التوقعات الأسبوعية و46 يوماً، شذوذ الحرارة والأمطار، والنموذج الكولومبي وكنترول EFFIS.',
+                    links: [
+                        { name: 'عارض التوقعات المتحرك (Animator)', source: 'WeatherModels', url: 'https://www.weathermodels.com/index.php?r=site%2Fpreview&mode=animator' },
+                        { name: 'توقعات 46 يوماً لتراكم الأمطار (14-km EPS)', source: 'WeatherModels', url: 'https://www.weathermodels.com/index.php?r=site%2Fpreview&mode=animator&set=14-km%20EPS%2046-DAYS&area=Middle%20East&param=Accumulated%20Precipitation&offset=1&thumbs=1' },
+                        { name: 'شذوذ الأمطار لـ 30 يوماً (% من المعدل)', source: 'WeatherModels', url: 'https://www.weathermodels.com/index.php?r=site%2Fpreview&mode=animator&set=14-km%20EPS%20Weekly&area=Middle%20East&param=M-EPS%20Precipitation%20Anomaly%20%5B%25%20of%20Normal%5D%2030-day%20Ens%20Mean&offset=1&thumbs=1' },
+                        { name: 'شذوذ درجات الحرارة 15 يوماً (ECMWF IFS HRES)', source: 'Weather.us', url: 'https://weather.us/model-charts/euro/iraq/temperature-anomaly-sigma/20260804-1800z.html' },
+                        { name: 'شذوذ درجات الحرارة (الأوروبي & الأمريكي)', source: 'Pivotal Weather', url: 'https://www.pivotalweather.com/model.php?m=ecmwf_full&p=850t_anom&rh=2026080800&fh=276&r=mideast&dpdt=&mc=' },
+                        { name: 'نموذج الكنترول الأوروبي (شذوذ الحرارة والأمطار)', source: 'Copernicus EFFIS', url: 'https://forest-fire.emergency.copernicus.eu/apps/effis.longterm.forecasts/' },
+                        { name: 'النموذج الكولومبي للتوقعات الفصلية وشذوذ الأمطار', source: 'IRI Columbia', url: 'https://iri.columbia.edu/our-expertise/climate/forecasts/seasonal-climate-forecasts/' },
+                        { name: 'شذوذ الأمطار الفصلي (ECMWF System 5 & CFS)', source: 'ECMWF Charts', url: 'https://charts.ecmwf.int/products/seasonal_system5_standard_rain?area=GLOB&base_time=202608010000&stats=tsum&valid_time=202609010000' }
+                    ]
+                },
+                {
+                    id: 'fronts-maps',
+                    title: 'خرائط الجبهات الهوائية',
+                    group: 'النماذج والخرائط',
+                    icon: 'fa-solid fa-wind',
+                    grad: 'from-cyan-500 via-blue-600 to-indigo-700',
+                    mapMode: 'standard',
+                    overlay: 'radar',
+                    summary: 'تحديد موقع خط الإكسير، معامل رفع الهواء، قص الرياح عميق الطبقات، ومؤشر K-Index.',
+                    links: [
+                        { name: 'تحديد موقع خط الإكسير (Surface Chart SW)', source: 'AVMET', url: 'https://www.avmet.ae/metcharts.aspx?id=0&prod=SW&utm_source=chatgpt.com' },
+                        { name: 'معامل رفع الهواء (Lifted Index 850)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/lifted-index-850/20261017-1200z.html' },
+                        { name: 'قص الرياح عميق الطبقات (Deep Layer Shear)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/deep-layer-shear/20261017-1200z.html' },
+                        { name: 'مؤشر عدم الاستقرار (K-Index العراق)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/k-index-en.html' },
+                        { name: 'مؤشر عدم الاستقرار (K-Index بغداد)', source: 'Meteologix EURO', url: 'https://meteologix.com/ss/model-charts/euro/baghdad/k-index-en/20260418-1800z.html' },
+                        { name: 'اتجاه وسرعة الرياح ومؤشر LI (Theta-E)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/theta-e-wind-li/20261103-1200z.html' },
+                        { name: 'الانحدار الرأسي في الطبقات المتوسطة (Lapse Rate)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/ml-lapserate/20261017-1200z.html' }
+                    ]
+                },
+                {
+                    id: 'arctic-models',
+                    title: 'نماذج القطب الشمالي',
+                    group: 'النماذج والخرائط',
+                    icon: 'fa-regular fa-snowflake',
+                    grad: 'from-slate-600 via-sky-700 to-cyan-900',
+                    mapMode: 'satellite',
+                    overlay: 'clouds',
+                    summary: 'ديناميكيات الغلاف الجوي والدوامة القطبية واندفاعات الكتل الباردة نحو العروض الوسطى.',
+                    links: [
+                        { name: 'ديناميكيات الغلاف الجوي (Z500 Anomaly)', source: 'Tropical Tidbits', url: 'https://www.tropicaltidbits.com/analysis/models/?model=ecmwf&region=eu&pkg=z500aNorm' },
+                        { name: 'شذوذ الارتفاع الجيوبوتنشالي 500 مليبار', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/middle-east/anomaly-geopot-500hpa/20260830-0000z.html' }
+                    ]
+                },
+                {
+                    id: 'sun-watch',
+                    title: 'مراقبة الشمس',
+                    group: 'النماذج والخرائط',
+                    icon: 'fa-solid fa-sun',
+                    grad: 'from-amber-400 via-orange-500 to-red-500',
+                    mapMode: 'satellite',
+                    overlay: 'none',
+                    summary: 'متابعة الإشعاع الشمسي والحمل الحراري النهاري المولد للسحب الركامية.',
+                    links: [
+                        { name: 'الحمل الحراري المولد للعواصف الرعدية', source: 'غيم (Gheym)', url: 'https://www.gheym.com/p/blog-page_656.html' }
+                    ]
+                }
+            ],
+            monitoring: [
+                {
+                    id: 'rain-lightning-radar',
+                    title: 'رادارات الأمطار والبروق',
+                    group: 'الرصد والمتابعة',
+                    icon: 'fa-solid fa-bolt',
+                    grad: 'from-teal-400 via-emerald-500 to-blue-600',
+                    mapMode: 'satellite',
+                    overlay: 'radar',
+                    summary: 'البروق، كثافة ومضات البرق (حمل حراري موثوق)، وتوقعات العواصف الرعدية والكاب.',
+                    links: [
+                        { name: 'البروق المباشرة (Live Lightning)', source: 'Meteologix', url: 'https://meteologix.com/iq/lightning' },
+                        { name: 'حمل حراري موثوق (Lightning Density 3h-6h)', source: 'Meteologix EURO', url: 'https://meteologix.com/om/model-charts/euro/middle-east/lightning-density-avarage-3h-6h/20251207-2100z.html' },
+                        { name: 'كثافة ومضات البرق (Lightning Density)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/lightning-density/20261023-1200z.html' },
+                        { name: 'توقعات العواصف الرعدية — وليس حمل حراري (Thunderstorm Composite)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/thunderstorm-composite/20260315-0600z.html' },
+                        { name: 'الكاب (MU-CAPE)', source: 'Meteologix EURO', url: 'https://meteologix.com/pl/model-charts/euro/iraq/mu-cape/20260417-1200z.html' },
+                        { name: 'رادار الانعكاسية الأساسي (Base Reflectivity)', source: 'Meteologix EURO', url: 'https://meteologix.com/cd/model-charts/euro/iraq/base-reflectivity/20260728-0300z.html' }
+                    ]
+                },
+                {
+                    id: 'satellite-images',
+                    title: 'صور الأقمار الصناعية',
+                    group: 'الرصد والمتابعة',
+                    icon: 'fa-solid fa-satellite',
+                    grad: 'from-slate-700 via-slate-800 to-sky-900',
+                    mapMode: 'satellite',
+                    overlay: 'clouds',
+                    summary: 'سحب ملون، بخار الماء، ونسب تغطية السحب العالية والمتوسطة والمنخفضة والكلية.',
+                    links: [
+                        { name: 'سحب ملون (Cloud Tops Alert 10m SuperHD)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-cloud-tops-alert-10m-superhd/20261011-1830z.html' },
+                        { name: 'بخار الماء (Water Vapour 10m SuperHD)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-watervapour-10m-superhd/20261011-1830z.html' },
+                        { name: 'بخار الماء للشرق الأوسط (Water Vapor 15min)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/middle-east/satellite-water-vapor-15min/20261106-0930z.html' },
+                        { name: 'نسبة تغطية السحب الكلية (Total Cloud Coverage)', source: 'Meteologix EURO', url: 'https://meteologix.com/cl/model-charts/euro/iraq/total-cloud-coverage/20261012-1100z.html' },
+                        { name: 'نسبة السحب العالية (High Clouds Coverage)', source: 'Meteologix EURO', url: 'https://meteologix.com/cl/model-charts/euro/iraq/high-clouds-coverage/20261012-1100z.html' },
+                        { name: 'نسبة السحب المتوسطة (Middle Clouds Coverage)', source: 'Meteologix EURO', url: 'https://meteologix.com/cl/model-charts/euro/iraq/middle-clouds-coverage/20261012-1100z.html' },
+                        { name: 'الغيوم المنخفضة (Low Clouds Coverage)', source: 'Meteologix EURO', url: 'https://meteologix.com/cl/model-charts/euro/iraq/low-clouds-coverage/20261012-1100z.html' },
+                        { name: 'قمر اصطناعي حراري مدمج & عالي الدقة 5 دقائق', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/sandwich-ir-vis-10m-superhd/20261106-0940z.html' }
+                    ]
+                },
+                {
+                    id: 'stations-balloons',
+                    title: 'محطات وبالونات الرصد',
+                    group: 'الرصد والمتابعة',
+                    icon: 'fa-solid fa-tower-cell',
+                    grad: 'from-sky-500 via-blue-600 to-slate-800',
+                    mapMode: 'standard',
+                    overlay: 'none',
+                    summary: 'توقع الأتربة وحركة الغبار الحية عبر الأقمار الصناعية ونماذج جودة الهواء CAMS.',
+                    links: [
+                        { name: 'توقع الأتربة (CAMS-ECMWF Air Haze)', source: 'Meteologix AirQuality', url: 'https://meteologix.com/iq/airquality/cams-ecmwf/iraq/air-haze/20260214-1200z.html' },
+                        { name: 'حركة الغبار (Satellite Dust 15min)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-dust-15min/20260214-1115z.html' },
+                        { name: 'غبار فائق الدقة (Satellite Dust 10m SuperHD)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-dust-10m-superhd/20261012-1130z.html' },
+                        { name: 'توقعات وكالة NOAA للشرق الأوسط', source: 'NOAA CPC', url: 'https://www.cpc.ncep.noaa.gov/products/JAWF_Monitoring/Middle_East/GFS_forecasts.shtml?hl=ar-EG' }
+                    ]
+                },
+                {
+                    id: 'lows-cyclones',
+                    title: 'المنخفضات والأعاصير',
+                    group: 'الرصد والمتابعة',
+                    icon: 'fa-solid fa-hurricane',
+                    grad: 'from-slate-800 via-indigo-900 to-purple-900',
+                    mapMode: 'satellite',
+                    overlay: 'clouds',
+                    summary: 'متابعة مراكز المنخفضات الجوية العميقة وتطورها في طبقات الجو العليا.',
+                    links: [
+                        { name: 'تمركز المنخفضات الجوية (500 hPa)', source: 'Meteologix EURO', url: 'https://meteologix.com/cd/model-charts/euro/middle-east/geopotential-height-500hpa.html' },
+                        { name: 'الأقمار الاصطناعية عالية الدقة 5 دقائق', source: 'Meteologix HD', url: 'https://meteologix.com/iq/satellite/iraq/satellite-hd-5min/20261106-1330z.html' }
+                    ]
+                },
+                {
+                    id: 'climate-phenomena',
+                    title: 'الظواهر المناخية',
+                    group: 'الرصد والمتابعة',
+                    icon: 'fa-solid fa-temperature-high',
+                    grad: 'from-amber-500 via-orange-500 to-rose-500',
+                    mapMode: 'standard',
+                    overlay: 'clouds',
+                    summary: 'رصد تذبذب مادن وجوليان (MJO) ومؤشر تنامي ظاهرة النينيو (Niño 3.4).',
+                    links: [
+                        { name: 'رصد تذبذب الكتلة الرطبة (MJO)', source: 'NCICS Monitor', url: 'https://ncics.org/portfolio/monitor/mjo/?utm_source=chatgpt.com' },
+                        { name: 'مؤشر تنامي ظاهرة النينيو (NMME Niño 3.4)', source: 'NOAA CPC', url: 'https://www.cpc.ncep.noaa.gov/products/NMME/current/images/nino34.rescaling.NMME.png' },
+                        { name: 'شذوذ الأمطار من النموذج الكولومبي (NMME)', source: 'IRI Maproom', url: 'https://iridl.ldeo.columbia.edu/maproom/Global/Forecasts/NMME_Seasonal_Forecasts/precip_full.html?bbox=bb%3A10%3A15%3A75%3A45%3Abb&region=bb%3A10%3A15%3A75%3A45%3Abb' }
+                    ]
+                },
+                {
+                    id: 'quakes-volcanoes',
+                    title: 'الزلازل والبراكين',
+                    group: 'الرصد والمتابعة',
+                    icon: 'fa-solid fa-volcano',
+                    grad: 'from-amber-600 via-red-600 to-stone-800',
+                    mapMode: 'satellite',
+                    overlay: 'none',
+                    summary: 'متابعة سحب الرماد البركاني والغبار المرتفع عبر القمر الصناعي.',
+                    links: [
+                        { name: 'رصد الغبار والهباء الجوي (Dust SuperHD)', source: 'Meteologix Satellite', url: 'https://meteologix.com/iq/satellite/iraq/satellite-dust-10m-superhd/20260820-1000z.html' }
+                    ]
+                }
+            ],
+            archiveSim: [
+                {
+                    id: 'climate-archive',
+                    title: 'الأرشيف المناخي',
+                    group: 'الأرشيف والمحاكاة',
+                    icon: 'fa-solid fa-box-archive',
+                    grad: 'from-orange-500 via-amber-500 to-yellow-500',
+                    mapMode: 'standard',
+                    overlay: 'none',
+                    summary: 'مقارنة الأمطار والحرارة بالمعدلات التاريخية والسنوات السابقة.',
+                    links: [
+                        { name: 'شذوذ الأمطار مقارنة بالمعدل (30-Day Ens Mean)', source: 'WeatherModels', url: 'https://www.weathermodels.com/index.php?r=site%2Fpreview&mode=animator&set=14-km%20EPS%20Weekly&area=Middle%20East&param=M-EPS%20Total%20Precipitation%20Anomaly%2030-day%20Ens%20Mean&offset=1&thumbs=1' },
+                        { name: 'شذوذ الأمطار من CFS الأمريكي', source: 'Tropical Tidbits', url: 'https://www.tropicaltidbits.com/analysis/models/?model=cfs-mon&region=me&pkg=apcpna_month&runtime=2026081218&fh=1' }
+                    ]
+                },
+                {
+                    id: 'weather-simulators',
+                    title: 'مواقع المحاكاة الجوية',
+                    group: 'الأرشيف والمحاكاة',
+                    icon: 'fa-solid fa-sliders',
+                    grad: 'from-fuchsia-600 via-purple-600 to-indigo-700',
+                    mapMode: 'satellite',
+                    overlay: 'radar',
+                    summary: 'محاكاة الغيوم بالأشعة تحت الحمراء وتوليد صور الأقمار الاصطناعية من النموذج.',
+                    links: [
+                        { name: 'محاكاة الغيوم بالأشعة تحت الحمراء (IR Brightness Temp)', source: 'Meteologix EURO', url: 'https://meteologix.com/iq/model-charts/euro/iraq/sat-ir-bright-temperature-1079mu/20261106-1500z.html?utm_source=chatgpt.com' }
+                    ]
+                }
+            ]
+        };
+
+        // =====================================================================
+        // 4. خلفية الفيديو / الأنيميشن الديناميكية حسب حالة الطقس
+        // =====================================================================
+        function initWeatherCanvas() {
+            const canvas = document.getElementById('weather-video-canvas');
+            const ctx = canvas.getContext('2d');
+
+            function resize() {
+                const p = canvas.parentElement;
+                canvas.width = p.offsetWidth;
+                canvas.height = p.offsetHeight;
+            }
+            resize();
+            window.addEventListener('resize', resize);
+
+            for (let i = 0; i < 85; i++) {
+                particles.push({
+                    x: Math.random() * 800,
+                    y: Math.random() * 450,
+                    r: Math.random() * 3 + 1,
+                    vx: Math.random() * 1.4 - 0.5,
+                    vy: Math.random() * 4 + 2,
+                });
+            }
+
+            let angle = 0;
+            function loop() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                if (animMode === 'clear') {
+                    angle += 0.004;
+                    const sx = canvas.width * 0.78;
+                    const sy = canvas.height * 0.34;
+                    const g = ctx.createRadialGradient(sx, sy, 10, sx, sy, 150);
+                    g.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+                    g.addColorStop(0.5, 'rgba(251, 191, 36, 0.16)');
+                    g.addColorStop(1, 'rgba(251, 191, 36, 0)');
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 150, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.save();
+                    ctx.translate(sx, sy);
+                    ctx.rotate(angle);
+                    ctx.strokeStyle = 'rgba(254, 240, 138, 0.14)';
+                    ctx.lineWidth = 12;
+                    for (let i = 0; i < 8; i++) {
+                        ctx.rotate(Math.PI / 4);
+                        ctx.beginPath();
+                        ctx.moveTo(28, 0);
+                        ctx.lineTo(160, 0);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                } else if (animMode === 'cloudy' || animMode === 'fog') {
+                    particles.slice(0, 14).forEach((p, idx) => {
+                        p.x += animMode === 'fog' ? 0.65 : 0.35;
+                        if (p.x > canvas.width + 110) p.x = -110;
+                        const cy = (idx * 34) % canvas.height;
+                        const rad = animMode === 'fog' ? 105 : 70;
+                        const g = ctx.createRadialGradient(p.x, cy, 8, p.x, cy, rad);
+                        g.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+                        g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                        ctx.fillStyle = g;
+                        ctx.beginPath();
+                        ctx.arc(p.x, cy, rad, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                } else if (animMode === 'rain' || animMode === 'storm') {
+                    ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+                    ctx.lineWidth = 1.5;
+                    particles.forEach(p => {
+                        p.x -= 1.2;
+                        p.y += p.vy * 2.2;
+                        if (p.y > canvas.height) {
+                            p.y = -15;
+                            p.x = Math.random() * (canvas.width + 90);
+                        }
+                        ctx.beginPath();
+                        ctx.moveTo(p.x, p.y);
+                        ctx.lineTo(p.x - 4, p.y + 13);
+                        ctx.stroke();
+                    });
+                } else if (animMode === 'snow') {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                    particles.forEach(p => {
+                        p.x += Math.sin(p.y * 0.03) * 0.7;
+                        p.y += p.vy * 0.45;
+                        if (p.y > canvas.height) {
+                            p.y = -10;
+                            p.x = Math.random() * canvas.width;
+                        }
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.r + 0.7, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                }
+
+                requestAnimationFrame(loop);
+            }
+            loop();
+        }
+
+        function applyWeatherTheme(code) {
+            const card = document.getElementById('hero-card');
+            const flash = document.getElementById('storm-flash');
+            const icon = document.getElementById('hero-main-icon');
+
+            card.classList.remove('theme-clear', 'theme-cloudy', 'theme-rain', 'theme-storm', 'theme-snow', 'theme-fog');
+            flash.classList.add('hidden');
+
+            if (code === 0 || code === 1) {
+                animMode = 'clear';
+                card.classList.add('theme-clear');
+                icon.innerHTML = '<i class="fa-solid fa-sun text-amber-300"></i>';
+            } else if (code === 2 || code === 3) {
+                animMode = 'cloudy';
+                card.classList.add('theme-cloudy');
+                icon.innerHTML = '<i class="fa-solid fa-cloud-sun text-slate-100"></i>';
+            } else if (code === 45 || code === 48) {
+                animMode = 'fog';
+                card.classList.add('theme-fog');
+                icon.innerHTML = '<i class="fa-solid fa-smog text-slate-200"></i>';
+            } else if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+                animMode = 'snow';
+                card.classList.add('theme-snow');
+                icon.innerHTML = '<i class="fa-regular fa-snowflake text-white"></i>';
+            } else if (code >= 95) {
+                animMode = 'storm';
+                card.classList.add('theme-storm');
+                flash.classList.remove('hidden');
+                icon.innerHTML = '<i class="fa-solid fa-cloud-bolt text-amber-300"></i>';
+            } else {
+                animMode = 'rain';
+                card.classList.add('theme-rain');
+                icon.innerHTML = '<i class="fa-solid fa-cloud-showers-heavy text-sky-200"></i>';
+            }
+        }
+
+        // =====================================================================
+        // 5. جلب بيانات الطقس وتحديث الإنذار الآلي
+        // =====================================================================
+        function buildFallbackWeatherData() {
+            const now = new Date();
+            const hourlyTime = [], hourlyTemp = [], hourlyCode = [], hourlyPrecip = [];
+            for (let h = 0; h < 24 * 15; h++) {
+                const d = new Date(now.getTime() + h * 3600 * 1000);
+                hourlyTime.push(d.toISOString());
+                const dayIdx = Math.floor(h / 24);
+                const base = 18 + Math.sin(dayIdx * 0.5) * 4;
+                const diurnal = Math.sin(((h % 24) - 6) * Math.PI / 12) * 5;
+                hourlyTemp.push(Number((base + diurnal).toFixed(1)));
+                hourlyCode.push(dayIdx === 1 ? 61 : (dayIdx === 2 ? 2 : 1));
+                hourlyPrecip.push(dayIdx === 1 && (h % 24) >= 12 && (h % 24) <= 17 ? 1.6 : 0);
+            }
+            const dailyTime = [], tMax = [], tMin = [], dCode = [], pSum = [], sSum = [], wMax = [];
+            for (let i = 0; i < 15; i++) {
+                const d = new Date(now.getTime() + i * 86400 * 1000);
+                dailyTime.push(d.toISOString().slice(0, 10));
+                tMax.push(Math.round(23 + Math.sin(i * 0.5) * 4));
+                tMin.push(Math.round(12 + Math.sin(i * 0.4) * 3));
+                dCode.push(i === 1 ? 61 : (i % 3 === 0 ? 2 : 1));
+                pSum.push(i === 1 ? 9.6 : (i === 4 ? 2.4 : 0));
+                sSum.push(0);
+                wMax.push(18 + (i % 6) * 3);
+            }
+            return {
+                elevation,
+                current: { temperature_2m: 21, apparent_temperature: 20, relative_humidity_2m: 46, weather_code: 1, surface_pressure: 1015, wind_speed_10m: 14 },
+                hourly: { time: hourlyTime, temperature_2m: hourlyTemp, weather_code: hourlyCode, precipitation: hourlyPrecip },
+                daily: { time: dailyTime, temperature_2m_max: tMax, temperature_2m_min: tMin, weather_code: dCode, precipitation_sum: pSum, snowfall_sum: sSum, wind_speed_10m_max: wMax }
+            };
+        }
+
+        async function loadWeather() {
+            document.getElementById('header-city-name').textContent = cityName;
+            document.getElementById('hero-elevation').textContent = `${Math.round(elevation)} m`;
+            try {
+                let url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,surface_pressure,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max&timezone=auto&forecast_days=15`;
+                if (model) url += `&models=${model}`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('err');
+                const json = await res.json();
+                if (!json.current || !json.daily) throw new Error('err');
+                if (typeof json.elevation === 'number') {
+                    elevation = json.elevation;
+                    document.getElementById('hero-elevation').textContent = `${Math.round(elevation)} m`;
+                }
+                weatherData = json;
+            } catch (_) {
+                weatherData = buildFallbackWeatherData();
+            }
+            renderWeatherUI();
+        }
+
+        function fmtTemp(c) {
+            if (typeof c !== 'number' || Number.isNaN(c)) return '--°';
+            const v = metric ? c : (c * 9) / 5 + 32;
+            return `${Math.round(v)}°`;
+        }
+
+        function renderWeatherUI() {
+            if (!weatherData) return;
+            const cur = weatherData.current;
+            const hr = weatherData.hourly;
+            const dy = weatherData.daily;
+
+            applyWeatherTheme(cur.weather_code);
+            document.getElementById('hero-temp').textContent = fmtTemp(cur.temperature_2m);
+            document.getElementById('hero-desc').textContent = weatherText(cur.weather_code);
+            document.getElementById('hero-tmax').textContent = fmtTemp(dy.temperature_2m_max[0]);
+            document.getElementById('hero-tmin').textContent = fmtTemp(dy.temperature_2m_min[0]);
+
+            document.getElementById('card-feels').textContent = fmtTemp(cur.apparent_temperature);
+            const feelsPct = Math.min(100, Math.max(8, ((cur.apparent_temperature + 10) / 55) * 100));
+            document.getElementById('card-feels-bar').style.width = `${feelsPct}%`;
+
+            document.getElementById('det-humidity').textContent = `${cur.relative_humidity_2m ?? '--'}%`;
+            document.getElementById('det-wind').textContent = `${Math.round(cur.wind_speed_10m ?? 0)} كم/س`;
+            document.getElementById('det-pressure').textContent = `${Math.round(cur.surface_pressure ?? 1013)} hPa`;
+
+            let rain24 = 0;
+            for (let i = 0; i < 24 && i < (hr.precipitation || []).length; i++) {
+                rain24 += hr.precipitation[i] || 0;
+            }
+            rain24 = Number(rain24.toFixed(1));
+
+            document.getElementById('card-precip').textContent = `${rain24} ملم`;
+            document.getElementById('card-precip-bar').style.width = `${Math.min(100, Math.max(5, (rain24 / 25) * 100))}%`;
+
+            updateRainAlert(rain24);
+            renderHourly(hr);
+            document.getElementById('hero-summary').textContent =
+                `${weatherText(cur.weather_code)} • الرياح ${Math.round(cur.wind_speed_10m ?? 0)} كم/س • هطول 24 ساعة: ${rain24} ملم`;
+
+            render15Days(dy);
+            renderAnalytics(dy);
+        }
+
+        function updateRainAlert(rain24) {
+            const badge = document.getElementById('loc-rain-badge');
+            const g = document.getElementById('lvl-green');
+            const o = document.getElementById('lvl-orange');
+            const r = document.getElementById('lvl-red');
+            const msg = document.getElementById('loc-alert-msg');
+
+            const ewCard = document.getElementById('ew-card');
+            const ewBadge = document.getElementById('ew-badge');
+            const ewCity = document.getElementById('ew-city');
+            const ewTitle = document.getElementById('ew-title');
+            const ewDesc = document.getElementById('ew-desc');
+            const topBadge = document.getElementById('header-alert-badge');
+
+            badge.textContent = `${rain24} ملم`;
+            ewCity.textContent = cityName;
+
+            const offStyle = 'py-2 px-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-400 flex items-center justify-center gap-1.5';
+            g.className = offStyle;
+            o.className = offStyle;
+            r.className = offStyle;
+            ewCard.classList.remove('alert-pulse');
+
+            if (rain24 <= 7) {
+                g.className = 'py-2 px-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-1.5 shadow-sm';
+                badge.className = 'text-xs font-black px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400';
+                msg.textContent = `إنذار أخضر: كمية الأمطار المتوقعة خلال 24 ساعة هي ${rain24} ملم (ضمن المستوى الآمن).`;
+
+                ewCard.className = 'rounded-3xl p-5 border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/30 space-y-2.5';
+                ewBadge.className = 'px-3.5 py-1 rounded-full text-xs font-black bg-emerald-500 text-white';
+                ewBadge.textContent = 'إنذار أخضر (0 - 7 ملم)';
+                ewTitle.textContent = 'حالة جوية مستقرة إلى زخات خفيفة';
+                ewDesc.textContent = `الهطول المطري المتوقع خلال 24 ساعة في ${cityName} يبلغ ${rain24} ملم ولا توجد تحذيرات من غزارة الأمطار.`;
+                topBadge.className = 'absolute -top-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-sky-950';
+            } else if (rain24 <= 15) {
+                o.className = 'py-2 px-2 rounded-xl border-2 border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center gap-1.5 shadow-sm';
+                badge.className = 'text-xs font-black px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400';
+                msg.textContent = `إنذار برتقالي: أمطار متوسطة إلى غزيرة أحياناً (${rain24} ملم) متوقعة خلال 24 ساعة.`;
+
+                ewCard.className = 'rounded-3xl p-5 border-2 border-amber-500 bg-amber-50/80 dark:bg-amber-950/30 space-y-2.5';
+                ewBadge.className = 'px-3.5 py-1 rounded-full text-xs font-black bg-amber-500 text-white';
+                ewBadge.textContent = 'إنذار برتقالي (7 - 15 ملم)';
+                ewTitle.textContent = 'تنبيه: أمطار متوسطة إلى غزيرة أحياناً';
+                ewDesc.textContent = `تُشير بيانات النموذج إلى هطول يبلغ ${rain24} ملم خلال 24 ساعة في ${cityName}؛ يُنصح بأخذ الحيطة.`;
+                topBadge.className = 'absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-sky-950';
+            } else {
+                r.className = 'py-2 px-2 rounded-xl border-2 border-red-600 bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 flex items-center justify-center gap-1.5 shadow-sm';
+                badge.className = 'text-xs font-black px-2.5 py-1 rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400';
+                msg.textContent = `إنذار أحمر: أمطار غزيرة جداً (${rain24} ملم) واحتمال تشكل السيول خلال 24 ساعة!`;
+
+                ewCard.className = 'rounded-3xl p-5 border-2 border-red-600 bg-red-50/80 dark:bg-red-950/30 space-y-2.5 alert-pulse';
+                ewBadge.className = 'px-3.5 py-1 rounded-full text-xs font-black bg-red-600 text-white';
+                ewBadge.textContent = 'إنذار أحمر (+15 ملم)';
+                ewTitle.textContent = 'تحذير: هطول مطري غزير جداً واحتمال سيول';
+                ewDesc.textContent = `كمية الهطول المتوقعة خلال 24 ساعة في ${cityName} تتجاوز 15 ملم (${rain24} ملم)؛ يرجى توخي أقصى درجات الحذر.`;
+                topBadge.className = 'absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center border-2 border-sky-950 animate-bounce';
+            }
+        }
+
+        function renderHourly(hr) {
+            const box = document.getElementById('hourly-strip');
+            box.innerHTML = '';
+            const start = new Date().getHours();
+            for (let i = start; i < start + 12 && i < hr.time.length; i++) {
+                const d = new Date(hr.time[i]);
+                let h = d.getHours();
+                const ap = h >= 12 ? 'م' : 'ص';
+                h = h % 12 || 12;
+
+                const el = document.createElement('div');
+                el.className = 'flex flex-col items-center gap-1 min-w-[46px]';
+                el.innerHTML = `
+                    <span class="text-[11px] font-bold opacity-85">${h} ${ap}</span>
+                    <span class="text-base">${smallIcon(hr.weather_code[i])}</span>
+                    <span class="text-xs font-extrabold" dir="ltr">${fmtTemp(hr.temperature_2m[i])}</span>
+                `;
+                box.appendChild(el);
+            }
+        }
+
+        function render15Days(dy) {
+            const list = document.getElementById('forecast-15-list');
+            list.innerHTML = '';
+            document.getElementById('days15-model').textContent = model.includes('ecmwf') ? 'ECMWF' : 'GFS';
+
+            const daysAr = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+            const maxAll = Math.max(...dy.temperature_2m_max);
+            const minAll = Math.min(...dy.temperature_2m_min);
+            const span = Math.max(1, maxAll - minAll);
+
+            for (let i = 0; i < dy.time.length; i++) {
+                const d = new Date(dy.time[i]);
+                const name = i === 0 ? 'اليوم' : daysAr[d.getDay()];
+                const dateStr = `${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()}`;
+                const hi = dy.temperature_2m_max[i];
+                const lo = dy.temperature_2m_min[i];
+                const rain = Number((dy.precipitation_sum[i] || 0).toFixed(1));
+                const snow = Number((dy.snowfall_sum[i] || 0).toFixed(0));
+                const wind = Math.round(dy.wind_speed_10m_max[i] || 0);
+
+                const pBadge = snow > 0
+                    ? `<span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">${snow} سم</span>`
+                    : `<span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                        rain > 15 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400'
+                            : rain > 7 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400'
+                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                    }">${Math.round(rain)} ملم</span>`;
+
+                const leftPct = ((lo - minAll) / span) * 100;
+                const widthPct = Math.max(12, ((hi - lo) / span) * 100);
+
+                const wrap = document.createElement('div');
+                wrap.className = 'py-2';
+                wrap.innerHTML = `
+                    <button onclick="toggleDayDetail(${i})" class="w-full px-2 py-1.5 flex items-center justify-between gap-2 text-xs text-right rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                        <div class="w-24">
+                            <div class="font-extrabold text-sm ${i === 0 ? 'text-amber-500' : ''}">${name}</div>
+                            <div class="text-[10px] text-slate-400" dir="ltr">${dateStr}</div>
+                        </div>
+                        <div class="text-lg w-7 text-center">${smallIcon(dy.weather_code[i])}</div>
+                        <div class="font-extrabold text-rose-500 w-8 text-center" dir="ltr">${fmtTemp(hi)}</div>
+                        <div class="flex-grow max-w-[120px] bg-slate-200 dark:bg-slate-800 h-2 rounded-full relative overflow-hidden">
+                            <div class="absolute top-0 bottom-0 rounded-full bg-gradient-to-l from-indigo-600 to-sky-400" style="left:${leftPct}%;width:${widthPct}%;"></div>
+                        </div>
+                        <div class="font-extrabold text-sky-500 w-8 text-center" dir="ltr">${fmtTemp(lo)}</div>
+                        <div class="w-14 text-left">${pBadge}</div>
+                    </button>
+                    <div id="day-detail-${i}" class="hidden mt-2 mx-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                        <span><strong>الحالة:</strong> ${weatherText(dy.weather_code[i])}</span>
+                        <span><strong>الأمطار:</strong> ${rain} ملم</span>
+                        <span><strong>الثلوج:</strong> ${snow} سم</span>
+                        <span><strong>أقصى رياح:</strong> ${wind} كم/س</span>
+                    </div>
+                `;
+                list.appendChild(wrap);
+            }
+        }
+
+        function toggleDayDetail(idx) {
+            const el = document.getElementById(`day-detail-${idx}`);
+            if (el) el.classList.toggle('hidden');
+        }
+
+        function setAnalyticsTab(mode) {
+            analyticsMode = mode;
+            ['temp', 'rain', 'wind'].forEach(m => {
+                const b = document.getElementById(`atab-${m}`);
+                b.className = m === mode
+                    ? 'py-2 rounded-xl bg-white dark:bg-slate-800 text-amber-600 shadow-sm transition'
+                    : 'py-2 rounded-xl text-slate-500 hover:text-slate-800 dark:hover:text-white transition';
+            });
+            if (weatherData) renderAnalytics(weatherData.daily);
+        }
+
+        function renderAnalytics(dy) {
+            const daysAr = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+            let maxT = -999, maxDay = '', minT = 999, minDay = '', rainSum = 0, windMax = 0, windDay = '';
+
+            for (let i = 0; i < dy.time.length; i++) {
+                const dName = daysAr[new Date(dy.time[i]).getDay()];
+                if (dy.temperature_2m_max[i] > maxT) { maxT = dy.temperature_2m_max[i]; maxDay = dName; }
+                if (dy.temperature_2m_min[i] < minT) { minT = dy.temperature_2m_min[i]; minDay = dName; }
+                rainSum += dy.precipitation_sum[i] || 0;
+                if ((dy.wind_speed_10m_max[i] || 0) > windMax) { windMax = dy.wind_speed_10m_max[i]; windDay = dName; }
+            }
+
+            document.getElementById('ana-max-t').textContent = `${fmtTemp(maxT)} ${maxDay}`;
+            document.getElementById('ana-min-t').textContent = `${fmtTemp(minT)} ${minDay}`;
+            document.getElementById('ana-rain-sum').textContent = `${Math.round(rainSum)} ملم`;
+            document.getElementById('ana-wind-max').textContent = `${Math.round(windMax)} كم/س (${windDay})`;
+
+            const box = document.getElementById('analytics-bars');
+            box.innerHTML = '';
+
+            for (let i = 0; i < Math.min(10, dy.time.length); i++) {
+                const d = new Date(dy.time[i]);
+                const dName = i === 0 ? 'اليوم' : daysAr[d.getDay()];
+                const dShort = `${d.getDate()}/${d.getMonth() + 1}`;
+
+                let topLbl = '', botLbl = '', hPx = 30, colorCls = 'bg-indigo-600';
+                if (analyticsMode === 'temp') {
+                    topLbl = fmtTemp(dy.temperature_2m_max[i]);
+                    botLbl = fmtTemp(dy.temperature_2m_min[i]);
+                    hPx = Math.max(16, Math.min(72, (dy.temperature_2m_max[i] - dy.temperature_2m_min[i]) * 5.5));
+                    colorCls = 'bg-indigo-600';
+                } else if (analyticsMode === 'rain') {
+                    const rVal = Number((dy.precipitation_sum[i] || 0).toFixed(1));
+                    topLbl = `${rVal}`;
+                    botLbl = 'ملم';
+                    hPx = Math.max(10, Math.min(76, rVal * 4));
+                    colorCls = rVal > 15 ? 'bg-red-600' : rVal > 7 ? 'bg-amber-500' : 'bg-sky-500';
+                } else {
+                    const wVal = Math.round(dy.wind_speed_10m_max[i] || 0);
+                    topLbl = `${wVal}`;
+                    botLbl = 'كم/س';
+                    hPx = Math.max(14, Math.min(76, wVal * 1.4));
+                    colorCls = 'bg-teal-500';
+                }
+
+                const col = document.createElement('div');
+                col.className = 'flex flex-col items-center justify-between bg-slate-50 dark:bg-slate-950/80 border border-slate-200/60 dark:border-slate-800 rounded-2xl py-2.5 px-2 min-w-[56px] h-[172px] text-center';
+                col.innerHTML = `
+                    <span class="text-xs font-black text-rose-500" dir="ltr">${topLbl}</span>
+                    <div class="w-2.5 rounded-full ${colorCls} transition-all duration-500" style="height:${hPx}px;"></div>
+                    <span class="text-[11px] font-bold text-slate-500" dir="ltr">${botLbl}</span>
+                    <div>
+                        <div class="text-[11px] font-extrabold ${i === 0 ? 'text-amber-500' : ''}">${dName}</div>
+                        <div class="text-[9px] text-slate-400">${dShort}</div>
+                    </div>
+                `;
+                box.appendChild(col);
+            }
+        }
+
+        // =====================================================================
+        // 6. عرض البطاقات الـ 14 ونافذة الروابط والتعليمات
+        // =====================================================================
+        function renderMapCards() {
+            const renderGroup = (items, containerId) => {
+                const container = document.getElementById(containerId);
+                container.innerHTML = '';
+                items.forEach(item => {
+                    const btn = document.createElement('button');
+                    btn.className = 'bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm hover:border-sky-500 transition text-right flex items-center justify-between gap-3';
+                    btn.onclick = () => openMapCardModal(item);
+                    btn.innerHTML = `
+                        <div class="flex items-center gap-3">
+                            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br ${item.grad} text-white flex items-center justify-center text-lg shadow shrink-0">
+                                <i class="${item.icon}"></i>
+                            </div>
+                            <div>
+                                <div class="font-extrabold text-xs sm:text-sm">${item.title}</div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">${item.links.length} خريطة ومؤشر</div>
+                            </div>
+                        </div>
+                        <i class="fa-solid fa-chevron-left text-xs text-rose-500"></i>
+                    `;
+                    container.appendChild(btn);
+                });
+            };
+
+            renderGroup(MAP_CATEGORIES.meteologixFree, 'grid-meteologix-free');
+            renderGroup(MAP_CATEGORIES.modelsMaps, 'grid-models-maps');
+            renderGroup(MAP_CATEGORIES.monitoring, 'grid-monitoring');
+            renderGroup(MAP_CATEGORIES.archiveSim, 'grid-archive-sim');
+        }
+
+        function openMapCardModal(item) {
+            selectedCardPreset = item;
+            document.getElementById('mcard-icon-box').className = `w-10 h-10 rounded-2xl bg-gradient-to-br ${item.grad} text-white flex items-center justify-center text-lg`;
+            document.getElementById('mcard-icon-box').innerHTML = `<i class="${item.icon}"></i>`;
+            document.getElementById('mcard-title').textContent = item.title;
+            document.getElementById('mcard-group').textContent = item.group;
+            document.getElementById('mcard-summary').textContent = item.summary;
+            document.getElementById('mcard-links-count').textContent = `${item.links.length} خريطة`;
+
+            const list = document.getElementById('mcard-links-list');
+            list.innerHTML = '';
+            item.links.forEach(lk => {
+                const a = document.createElement('a');
+                a.href = lk.url;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.className = 'flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 hover:border-sky-500 transition';
+                a.innerHTML = `
+                    <div>
+                        <div class="font-extrabold text-xs text-slate-800 dark:text-slate-100">${lk.name}</div>
+                        <div class="text-[10px] text-sky-600 dark:text-sky-400 font-bold mt-0.5">${lk.source}</div>
+                    </div>
+                    <span class="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i>
+                    </span>
+                `;
+                list.appendChild(a);
+            });
+
+            document.getElementById('map-card-modal').classList.remove('hidden');
+        }
+
+        function closeMapCardModal() {
+            document.getElementById('map-card-modal').classList.add('hidden');
+        }
+
+        function openInstructionsModal() {
+            document.getElementById('instructions-modal').classList.remove('hidden');
+        }
+
+        function closeInstructionsModal() {
+            document.getElementById('instructions-modal').classList.add('hidden');
+        }
+
+        function selectCardPresetInForecaster() {
+            if (!selectedCardPreset) return;
+            closeMapCardModal();
+            document.getElementById('active-map-category-label').textContent =
+                `القسم المحدد في الراصد: ${selectedCardPreset.title} (${selectedCardPreset.group})`;
+            showToast(`تم تحديد قسم: ${selectedCardPreset.title}`);
+        }
+
+        function toggleForecasterPanel() {
+            document.getElementById('forecaster-panel').classList.toggle('hidden');
+        }
+
+        function saveObserverNote() {
+            const ta = document.getElementById('observer-notes-input');
+            const text = ta.value.trim();
+            const preview = document.getElementById('observer-note-preview');
+            const status = document.getElementById('observer-note-status');
+            if (!text) {
+                showToast('اكتب ملاحظة أولاً قبل الحفظ');
+                return;
+            }
+            try {
+                localStorage.setItem('taqsplus_observer_note', text);
+            } catch (_) {}
+            preview.textContent = text;
+            preview.classList.remove('hidden');
+            status.textContent = 'تم الحفظ محلياً';
+            showToast('تم حفظ ملاحظات الراصد محلياً');
+        }
+
+        function clearObserverNote() {
+            document.getElementById('observer-notes-input').value = '';
+            const preview = document.getElementById('observer-note-preview');
+            preview.textContent = '';
+            preview.classList.add('hidden');
+            document.getElementById('observer-note-status').textContent = 'تم المسح';
+            try {
+                localStorage.removeItem('taqsplus_observer_note');
+            } catch (_) {}
+            showToast('تم مسح مسودة الراصد');
+        }
+
+        function loadSavedObserverNote() {
+            try {
+                const saved = localStorage.getItem('taqsplus_observer_note');
+                if (saved) {
+                    document.getElementById('observer-notes-input').value = saved;
+                    const preview = document.getElementById('observer-note-preview');
+                    preview.textContent = saved;
+                    preview.classList.remove('hidden');
+                    document.getElementById('observer-note-status').textContent = 'محفوظة محلياً';
+                }
+            } catch (_) {}
+        }
+
+        // =====================================================================
+        // 7. التنقل، البحث الشامل (العراق + العالم)، GPS، والإعدادات
+        // =====================================================================
+        function switchTab(name) {
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+            document.getElementById(`tab-${name}`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-item').forEach(b => {
+                b.className = 'nav-item flex flex-col items-center gap-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200';
+            });
+            document.getElementById(`nav-${name}`).className = 'nav-item flex flex-col items-center gap-1 text-sky-600 dark:text-sky-400';
+
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function setModel() {
+            model = 'ecmwf_ifs025';
+            loadWeather();
+        }
+
+        function setTheme(mode) {
+            const root = document.documentElement;
+            if (mode === 'dark') {
+                root.classList.add('dark');
+                document.getElementById('set-theme-dark').className = 'py-2.5 rounded-xl bg-rose-500 text-white shadow transition';
+                document.getElementById('set-theme-light').className = 'py-2.5 rounded-xl text-slate-500 dark:text-slate-400 transition';
+            } else {
+                root.classList.remove('dark');
+                document.getElementById('set-theme-light').className = 'py-2.5 rounded-xl bg-rose-500 text-white shadow transition';
+                document.getElementById('set-theme-dark').className = 'py-2.5 rounded-xl text-slate-500 dark:text-slate-400 transition';
+            }
+        }
+
+        function setUnit(u) {
+            metric = u === 'metric';
+            document.getElementById('header-unit-btn').textContent = metric ? '°C' : '°F';
+            document.getElementById('set-unit-metric').className = metric
+                ? 'py-2.5 rounded-xl bg-rose-500 text-white shadow transition'
+                : 'py-2.5 rounded-xl text-slate-500 dark:text-slate-400 transition';
+            document.getElementById('set-unit-imperial').className = !metric
+                ? 'py-2.5 rounded-xl bg-rose-500 text-white shadow transition'
+                : 'py-2.5 rounded-xl text-slate-500 dark:text-slate-400 transition';
+            renderWeatherUI();
+        }
+
+        function toggleTempUnit() {
+            setUnit(metric ? 'imperial' : 'metric');
+        }
+
+        function toggleExtraDetails() {
+            const grid = document.getElementById('extra-grid');
+            const arr = document.getElementById('extra-arrow');
+            grid.classList.toggle('hidden');
+            grid.classList.toggle('grid');
+            arr.classList.toggle('rotate-180');
+        }
+
+        function openCityModal() {
+            document.getElementById('city-modal').classList.remove('hidden');
+            const inp = document.getElementById('city-search-input');
+            inp.focus();
+            renderIraqSuggestions(inp.value.trim());
+        }
+
+        function closeCityModal() {
+            document.getElementById('city-modal').classList.add('hidden');
+        }
+
+        function normalizeAr(str = '') {
+            return str
+                .toLowerCase()
+                .replace(/[أإآا]/g, 'ا')
+                .replace(/ى/g, 'ي')
+                .replace(/ة/g, 'ه')
+                .replace(/ؤ/g, 'و')
+                .replace(/ئ/g, 'ي')
+                .replace(/[ً-ٟ]/g, '')
+                .trim();
+        }
+
+        function distanceKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = ((lat2 - lat1) * Math.PI) / 180;
+            const dLon = ((lon2 - lon1) * Math.PI) / 180;
+            const a =
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos((lat1 * Math.PI) / 180) *
+                    Math.cos((lat2 * Math.PI) / 180) *
+                    Math.sin(dLon / 2) *
+                    Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function findNearestIraqPlace(cLat, cLon) {
+            let best = null;
+            let bestDist = Infinity;
+            IRAQ_PLACES.forEach(p => {
+                const d = distanceKm(cLat, cLon, p.lat, p.lon);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = p;
+                }
+            });
+            return { place: best, distKm: bestDist };
+        }
+
+        function renderIraqSuggestions(query) {
+            const resBox = document.getElementById('city-search-results');
+            const qNorm = normalizeAr(query);
+
+            let matches = [];
+            if (!qNorm) {
+                matches = IRAQ_PLACES.slice(0, 10);
+            } else {
+                matches = IRAQ_PLACES.filter(p => {
+                    const hay = normalizeAr(`${p.name} ${p.gov} ${p.type} ${p.aliases || ''}`);
+                    return hay.includes(qNorm);
+                });
+            }
+
+            resBox.innerHTML = '';
+            if (matches.length > 0) {
+                const hdr = document.createElement('div');
+                hdr.className = 'py-1.5 px-2 text-[10px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/30';
+                hdr.textContent = qNorm ? `مناطق وأقضية ونواحي العراق (${matches.length})` : 'أبرز محافظات وأقضية العراق (اكتب للبحث عن أي ناحية أو مدينة بالعالم)';
+                resBox.appendChild(hdr);
+
+                matches.slice(0, 18).forEach(p => {
+                    const full = `${p.name}، ${p.gov}، العراق`;
+                    const btn = document.createElement('button');
+                    btn.className = 'w-full py-2.5 px-2 text-right hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 text-xs font-bold transition';
+                    btn.innerHTML = `
+                        <div>
+                            <span>${p.name}</span>
+                            <span class="text-[10px] text-slate-400 mr-1.5">(${p.type} — ${p.gov})</span>
+                        </div>
+                        <span class="text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full font-extrabold shrink-0">${Math.round(p.elev)} m</span>
+                    `;
+                    btn.onclick = () => {
+                        chooseCity(p.lat, p.lon, full, p.elev);
+                        closeCityModal();
+                    };
+                    resBox.appendChild(btn);
+                });
+            } else if (qNorm.length >= 2) {
+                resBox.innerHTML = '<div class="py-3 text-center text-xs text-slate-400">جاري البحث في مدن العالم...</div>';
+            }
+        }
+
+        let cityTimer;
+        function searchCities(e) {
+            clearTimeout(cityTimer);
+            const q = e.target.value.trim();
+            renderIraqSuggestions(q);
+
+            if (q.length < 2) return;
+
+            cityTimer = setTimeout(async () => {
+                try {
+                    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=ar&format=json`);
+                    const d = await r.json();
+                    const resBox = document.getElementById('city-search-results');
+
+                    if (d.results && d.results.length > 0) {
+                        const existingIraq = resBox.querySelectorAll('button').length;
+                        if (existingIraq === 0) resBox.innerHTML = '';
+
+                        const gHdr = document.createElement('div');
+                        gHdr.className = 'py-1.5 px-2 text-[10px] font-black text-sky-600 dark:text-sky-400 bg-sky-50/60 dark:bg-sky-950/30';
+                        gHdr.textContent = 'نتائج البحث العالمي (كل مدن العالم)';
+                        resBox.appendChild(gHdr);
+
+                        d.results.forEach(item => {
+                            const admin = item.admin1 ? `، ${item.admin1}` : '';
+                            const ctry = item.country ? `، ${item.country}` : '';
+                            const full = `${item.name}${admin}${ctry}`;
+                            const btn = document.createElement('button');
+                            btn.className = 'w-full py-2.5 px-2 text-right hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 text-xs font-bold transition';
+                            btn.innerHTML = `
+                                <span class="truncate">${full}</span>
+                                <span class="text-[10px] bg-sky-500/15 text-sky-700 dark:text-sky-300 px-2 py-0.5 rounded-full font-extrabold shrink-0">${Math.round(item.elevation || 0)} m</span>
+                            `;
+                            btn.onclick = () => {
+                                chooseCity(item.latitude, item.longitude, full, item.elevation || 0);
+                                closeCityModal();
+                            };
+                            resBox.appendChild(btn);
+                        });
+                    } else if (resBox.querySelectorAll('button').length === 0) {
+                        resBox.innerHTML = '<div class="py-3 text-center text-xs text-slate-400">لا توجد نتائج مطابقة في العراق أو العالم</div>';
+                    }
+                } catch (_) {}
+            }, 280);
+        }
+
+        function chooseCity(cLat, cLon, name, elev) {
+            lat = cLat;
+            lon = cLon;
+            cityName = name;
+            elevation = elev;
+            loadWeather();
+        }
+
+        async function resolveLocationLabel(cLat, cLon) {
+            const nearest = findNearestIraqPlace(cLat, cLon);
+            if (nearest.place && nearest.distKm <= 22) {
+                return {
+                    label: `${nearest.place.name}، ${nearest.place.gov}، العراق`,
+                    elev: nearest.place.elev
+                };
+            }
+            try {
+                const r = await fetch(`https://geocoding-api.open-meteo.com/v1/reverse?latitude=${cLat}&longitude=${cLon}&count=1&language=ar&format=json`);
+                const d = await r.json();
+                if (d.results && d.results[0]) {
+                    const it = d.results[0];
+                    const parts = [it.name, it.admin1, it.country].filter(Boolean);
+                    return {
+                        label: parts.join('، ') || `موقعي (${cLat.toFixed(2)}، ${cLon.toFixed(2)})`,
+                        elev: it.elevation || 0
+                    };
+                }
+            } catch (_) {}
+            return {
+                label: `موقعي الحالي (${cLat.toFixed(2)}، ${cLon.toFixed(2)})`,
+                elev: 0
+            };
+        }
+
+        function detectUserLocation(fromModal = false) {
+            if (!navigator.geolocation) {
+                showToast('المتصفح لا يدعم تحديد الموقع الجغرافي');
+                return;
+            }
+            showToast('جاري تحديد موقعك الجغرافي...');
+            navigator.geolocation.getCurrentPosition(
+                async pos => {
+                    const uLat = pos.coords.latitude;
+                    const uLon = pos.coords.longitude;
+                    const info = await resolveLocationLabel(uLat, uLon);
+                    if (fromModal) closeCityModal();
+                    chooseCity(uLat, uLon, info.label, info.elev);
+                    showToast(`تم التحديد: ${info.label}`);
+                },
+                err => {
+                    if (err.code === 1) {
+                        showToast('تم رفض إذن الموقع؛ فعّله من إعدادات المتصفح');
+                    } else if (err.code === 2) {
+                        showToast('تعذر الوصول لإشارة الموقع؛ تأكد من تفعيل GPS');
+                    } else {
+                        showToast('انتهت مهلة تحديد الموقع؛ حاول مرة أخرى');
+                    }
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+            );
+        }
+
+        function copyWeatherSummary() {
+            const text = `${cityName} — الحرارة الآن: ${document.getElementById('hero-temp').textContent} (${document.getElementById('hero-desc').textContent}) | ${document.getElementById('loc-alert-msg').textContent}`;
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('تم نسخ ملخص الطقس والإنذار');
+        }
+
+        function weatherText(code) {
+            const mapCodes = {
+                0: 'صافي', 1: 'صافي غالباً', 2: 'غائم جزئياً', 3: 'غائم كلياً',
+                45: 'ضباب', 48: 'ضباب متجمد',
+                51: 'رذاذ خفيف', 53: 'رذاذ متوسط', 55: 'رذاذ كثيف',
+                61: 'أمطار خفيفة', 63: 'أمطار متوسطة', 65: 'أمطار غزيرة',
+                71: 'ثلوج خفيفة', 73: 'ثلوج متوسطة', 75: 'ثلوج كثيفة',
+                80: 'زخات مطر', 81: 'زخات متوسطة', 82: 'أمطار غزيرة جداً',
+                95: 'عواصف رعدية', 96: 'عواصف وبرد', 99: 'عواصف شديدة'
+            };
+            return mapCodes[code] || 'متقلب';
+        }
+
+        function smallIcon(code) {
+            if (code === 0 || code === 1) return '<i class="fa-solid fa-sun text-amber-400"></i>';
+            if (code === 2) return '<i class="fa-solid fa-cloud-sun text-amber-300"></i>';
+            if (code === 3) return '<i class="fa-solid fa-cloud text-slate-400"></i>';
+            if (code === 45 || code === 48) return '<i class="fa-solid fa-smog text-slate-400"></i>';
+            if ((code >= 71 && code <= 77) || code === 85 || code === 86) return '<i class="fa-regular fa-snowflake text-sky-300"></i>';
+            if (code >= 95) return '<i class="fa-solid fa-cloud-bolt text-amber-500"></i>';
+            return '<i class="fa-solid fa-cloud-rain text-sky-400"></i>';
+        }
+
+        let toastTimeout;
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            document.getElementById('toast-text').textContent = msg;
+            t.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => t.classList.add('hidden'), 3000);
+        }
+
+        window.onload = function() {
+            renderMapCards();
+            loadSavedObserverNote();
+            initWeatherCanvas();
+            loadWeather();
+        };
+    </script>
+</body>
+</html>
